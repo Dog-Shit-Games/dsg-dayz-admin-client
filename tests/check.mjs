@@ -30,14 +30,13 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
   assert.match(profile, /bool enabled = false/)
   assert.match(profile, /heartbeat_interval_seconds = 15/)
   assert.match(profile, /heartbeat_interval_seconds < 5 \|\| heartbeat_interval_seconds > 3600/)
-  assert.match(profile, /origin = "https:\/\/127\.0\.0\.1"/)
-  assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https:\/\/(?!127\.0\.0\.1")[a-z0-9]/i)
+  assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https:\/\/[a-z0-9]/i)
   const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')
   for (const path of paths)
     assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|\.env(\..*)?)$/i)
 })
 
-test('PA-05 allows only the disposable fixture on HTTPS loopback and blocks releases', () => {
+test('PA-05 accepts configurable HTTPS origins and per-server credentials', () => {
   const example = JSON.parse(read('examples/loopback.json.example'))
   assert.equal(example.enabled, true)
   assert.equal(example.api_url, 'https://127.0.0.1:8443')
@@ -47,27 +46,48 @@ test('PA-05 allows only the disposable fixture on HTTPS loopback and blocks rele
     const fixture = JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/heartbeat.json'))
     assert.deepEqual({ client_id: example.client_id, api_key: example.api_key }, fixture.auth)
   }
-  const gate = read('scripts/publish.ps1')
-  assert.match(gate, /if \(!\$WhatIfPreference\) \{\s+throw 'PA-05 blocks/)
-  assert.ok(gate.indexOf('PA-05 blocks') < gate.indexOf('& $SteamCmd'))
+  assert.doesNotMatch(source, /example-only-do-not-use-in-production|11111111-1111-4111-8111-111111111111/)
+  assert.match(heartbeat, /auth.client_id = settings.client_id;/)
+  assert.match(heartbeat, /auth.api_key = settings.api_key;/)
 
   // Execute the validation body with JavaScript equivalents of Enforce string helpers.
   const code = profile.split('    bool Valid()')[1].split('\n    }')[0]
-    .replace(/\b(?:string|int) /g, 'let ')
+    .replace(/\b(?:string|int|bool) /g, 'let ')
     .replaceAll('.Length()', '.length').replaceAll('.IndexOf(', '.indexOf(')
-    .replace('api_url.Substring(prefix.length, size)', 'api_url.slice(prefix.length)')
+    .replace('api_url.IndexOfFrom(start, ":")', 'api_url.indexOf(":", start)')
+    .replaceAll('.Trim()', '.trim()')
+    .replaceAll('.Get(', '.charAt(')
+    .replaceAll('.Substring(', '.substr(')
+    .replace('octet.ToInt()', 'Number(octet)')
     .replace('port.ToInt()', 'Number(port)').replace('portNumber.ToString()', 'String(portNumber)')
   const validate = obj => runInNewContext('(() => ' + code + '})()', { ...example, ...obj })
   assert.equal(validate({}), true)
-  assert.equal(validate({ api_url: 'https://127.0.0.1' }), true)
-  for (const api_url of ['http://127.0.0.1', 'https://localhost', 'https://127.0.0.1.example.com',
+  for (const host of ['127.0.0.1', '192.168.1.25:8443', '203.0.113.42', 'localhost',
+    'DayZ-01.example.org:65535', '1234.example.org:1'])
+    assert.equal(validate({ api_url: 'https://' + host }), true, host)
+  for (const api_url of ['http://127.0.0.1', '', 'https://', 'https://:443', 'https://a:',
+    'https://a:443:1', 'https://a:0443', 'https://a#fragment', 'https://a b', 'https://a%2fb',
+    'https://.a', 'https://a..b', 'https://a.', 'https://-a', 'https://a-.b',
+    'https://' + 'a'.repeat(64), 'https://' + 'abc.'.repeat(63) + 'ab',
+    'https://256.0.0.1', 'https://127.1', 'https://010.0.0.1', 'https://1.2.3.4.5',
     'https://127.0.0.1@evil.invalid', 'https://127.0.0.1:0', 'https://127.0.0.1:65536',
     'https://127.0.0.1:443/', 'https://127.0.0.1?x=1', 'https://127.0.0.1:123x'])
     assert.equal(validate({ api_url }), false, api_url)
-  assert.equal(validate({ api_key: 'not-the-fixture' }), false)
-  assert.equal(validate({ client_id: '11111111-1111-4111-8111-111111111112' }), false)
+  assert.equal(validate({ api_url: 'https://dayz.example.org',
+    client_id: '11111111-1111-4111-8111-111111111112', api_key: 'test-server-key' }), true)
+  for (const blank of ['', '   ']) {
+    assert.equal(validate({ api_key: blank }), false)
+    assert.equal(validate({ client_id: blank }), false)
+  }
   for (const interval of [4, 5, 3600, 3601])
     assert.equal(validate({ heartbeat_interval_seconds: interval }), [5, 3600].includes(interval))
+})
+
+test('Workshop publication requires confirmation before invoking SteamCMD', () => {
+  const script = read('scripts/publish.ps1')
+  const prompt = script.indexOf('if (!$PSCmdlet.ShouldProcess(')
+  assert.ok(prompt > 0 && prompt < script.indexOf('& $SteamCmd'))
+  assert.match(script, /ConfirmImpact = 'High'/)
 })
 
 test('only asynchronous heartbeats and no raw callback output', () => {

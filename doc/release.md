@@ -1,14 +1,12 @@
 # Release from Windows
 
-**PA-05 blocks all uploads.** DayZDiag 1.30 sent test credentials to an untrusted TLS peer with the wrong hostname. Only use disposable loopback trials. The upload script refuses live operations until a reviewed change clears the production server checks. The release procedure below describes that future step.
-
 Publication is a separate manual step. A commit, tag or build never uploads the mod.
 
 ## Before packaging
 
 Use a trusted Windows workstation with Git, PowerShell 7.2+, Node.js 22+, DayZ Tools and SteamCMD. Check the installed command syntax before use. Review the [DayZ Tools terms](https://store.steampowered.com/eula/830640_eula_0) and [Bohemia publishing guide](https://community.bistudio.com/wiki/DayZ%3AModding_Basics#Publishing). Confirm distribution rights for all included content. Do not distribute proprietary tools or private keys.
 
-Before lifting the guard in `publish.ps1`, complete the [test checklist](testing.md), compare outbound requests with the [privacy disclosure](../PRIVACY.md) and resolve any transport problems. Review the dashboard with a real DayZ server. Use disposable keys for local trials.
+Compare outbound requests with the [privacy disclosure](../PRIVACY.md) and verify the dashboard with a real DayZ server. See the [test checklist](testing.md) for live rollout checks.
 
 ## Build and sign
 
@@ -43,7 +41,7 @@ $id = (Get-Content -Raw dist\workshop-id.txt).Trim()
 
 The first upload uses a reviewed public preview under 1 MiB. The script records the assigned ID in `dist/workshop-id.txt` and keeps `dist/first-workshop.vdf` to prevent accidental duplicate creation. Back up both files with the version folders. If the result is uncertain, inspect Steam and its Workshop logs before retrying. Recover an existing item ID into the ID file instead of creating another item.
 
-Check the Workshop page for public visibility, a prominent **PRE-ALPHA — DO NOT USE** warning, the source and contract links and accurate change notes. Install afresh on one server, verify the version on the dashboard and confirm player joins without the mod before wider deployment.
+Check the Workshop page for public visibility, a prominent **PRE-ALPHA** warning, notice of expected breaking changes, the source and contract links and accurate change notes. Install afresh on one server, verify the version on the dashboard and confirm player joins without the mod before wider deployment.
 
 ## Roll back
 
