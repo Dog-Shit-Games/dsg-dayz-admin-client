@@ -105,7 +105,8 @@ test('candidate request contains only the documented status fields', () => {
   assert.match(heartbeat, /status\.heartbeat_interval_seconds = settings\.heartbeat_interval_seconds;/)
   assert.doesNotMatch(heartbeat, /\b(?:extensions|server_name|mod_version)\b/)
   const success = reporter.split('override void OnSuccess')[1].split('override void OnError')[0]
-  assert.doesNotMatch(success.slice(success.indexOf('{')), /\b(?:data|dataSize)\b/)
+  assert.match(success, /owner\.Complete\(this, IsAcknowledgment\(data\)\);/)
+  assert.doesNotMatch(success, /Print|JsonFileLoader/)
   assert.doesNotMatch(profile, /bool debug\b/)
   assert.ok(profile.includes('json.Replace("\\"debugLog\\"", "\\"debug\\"")'))
   if (process.env.DSG_SPEC_DIR) {
@@ -125,18 +126,29 @@ test('candidate request contains only the documented status fields', () => {
 
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
+test('only an empty JSON object acknowledges a heartbeat', () => {
+  const check = reporter.split('protected bool IsAcknowledgment(string body)')[1].split('\n    }')[0]
+    .replaceAll('body.Length()', 'body.length')
+    .replaceAll('body.Replace(', 'body = body.replaceAll(')
+  const accepted = body => runInNewContext('(() => ' + check + '})()', { body })
+  for (const body of ['{}', ' \t{\r\n }\n', '{ }'])
+    assert.equal(accepted(body), true)
+  for (const body of ['', ' ', 'null', '[]', '{}{}', '<html>', '{"action":1}', '{\v}', '{}\0', '{}'.padEnd(8193)])
+    assert.equal(accepted(body), false)
+})
+
 test('validate map and game version before serialization', () => {
   assert.match(heartbeat, /!ValidLabel\(server\.world_name\) \|\| !ValidLabel\(server\.game_version\)/)
   const check = heartbeat.split('protected bool ValidLabel(string label)')[1].split('\n    }')[0]
-    .replaceAll('int ', 'let ')
-    .replace('label.Trim()', 'label.trim()')
-    .replace('label.LengthUtf8()', 'Array.from(label).length')
-    .replace('label.Length()', 'bytes.length')
-    .replace('label.Get(i).ToAscii()', 'bytes[i]')
-  const valid = label => runInNewContext('(() => ' + check + '})()', { label, bytes: Buffer.from(label) })
-  for (const label of ['A\tB', 'A\nB', 'A\0B', 'A\x1fB', 'A\x7fB', 'A\x80B', 'A\x9fB', ' ', '界'.repeat(65)])
+    .replace(/\b(?:int|string|bool) /g, 'let ')
+    .replace('label.LengthUtf8()', 'symbols.length')
+    .replace('label.SubstringUtf8(i, 1)', 'symbols[i]')
+    .replaceAll('symbol.Length()', 'symbol.length')
+    .replace(/symbol\.Get\((\d)\)\.ToAscii\(\)/g, 'symbol[$1]')
+  const valid = label => runInNewContext('(() => ' + check + '})()', { symbols: Array.from(label, c => Buffer.from(c)) })
+  for (const label of ['A\tB', 'A\nB', 'A\0B', 'A\x1fB', 'A\x7fB', 'A\x80B', 'A\x9fB', ' ', '\uFEFF \u00a0', '\u2007\u3000', '界'.repeat(65)])
     assert.equal(valid(label), false)
-  for (const label of ['chernarusplus', '1.30', 'A\u00a0B', '世界', 'А'.repeat(64)])
+  for (const label of ['chernarusplus', '1.30', 'A\u00a0B', '世界', 'А'.repeat(64), '🌍'.repeat(64)])
     assert.equal(valid(label), true)
 })
 

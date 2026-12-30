@@ -36,25 +36,33 @@ class DSGHeartbeat
     ref DSGHeartbeatServer server = new DSGHeartbeatServer();
     ref DSGHeartbeatStatus status = new DSGHeartbeatStatus();
 
-    // The contract counts code points but rejects C0, DEL and C1 controls.
-    // Only C2 80 through C2 9F are C1 controls in a UTF-8 byte stream.
+    // Check the same nonblank and control rules as the OpenAPI labels.
+    // Only the first three UTF-8 bytes can be relevant for these characters.
     protected bool ValidLabel(string label)
     {
-        if (label.Trim() == "" || label.LengthUtf8() > 64)
+        int length = label.LengthUtf8();
+        if (length < 1 || length > 64)
             return false;
 
-        int previous = 0;
-        for (int i = 0; i < label.Length(); i++)
+        bool visible = false;
+        for (int i = 0; i < length; i++)
         {
-            int octet = label.Get(i).ToAscii() & 255;
-            if (octet < 32 || octet == 127)
-                return false;
-            if (previous == 194 && octet >= 128 && octet <= 159)
-                return false;
+            string symbol = label.SubstringUtf8(i, 1);
+            int code = symbol.Get(0).ToAscii() & 255;
+            if (symbol.Length() == 2)
+                code = ((code & 31) << 6) | (symbol.Get(1).ToAscii() & 63);
+            else if (symbol.Length() == 3)
+                code = ((code & 15) << 12) | ((symbol.Get(1).ToAscii() & 63) << 6) | (symbol.Get(2).ToAscii() & 63);
 
-            previous = octet;
+            if (code < 32 || (code >= 127 && code <= 159))
+                return false;
+            if (code == 32 || code == 160 || code == 0x1680 || (code >= 0x2000 && code <= 0x200A))
+                continue;
+            if (code == 0x2028 || code == 0x2029 || code == 0x202F || code == 0x205F || code == 0x3000 || code == 0xFEFF)
+                continue;
+            visible = true;
         }
-        return true;
+        return visible;
     }
 
     bool Encode(DSGAdminSettings settings, string instanceId, int sequenceNumber, out string json)

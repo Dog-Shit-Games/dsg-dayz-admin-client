@@ -19,7 +19,7 @@ The receiver sees the following additional fields.
 | `server` | The display label `DayZ Server`, the game version, map and player capacity. |
 | `status` | Process uptime in seconds, aggregate player count and configured heartbeat interval in seconds. |
 
-The run ID and counter stay in memory. Neither grants access. No extensions, player names, player identifiers, coordinates, chat or inventory are sent. The mod ignores response bodies and executes no commands.
+The run ID and counter stay in memory. Neither grants access. No extensions, player names, player identifiers, coordinates, chat or inventory are sent. The mod checks only for an empty JSON object on native success. It never executes commands, reads response fields or logs response bodies.
 
 The default interval is 15 seconds. A failed call delays the next sample with bounded exponential backoff and jitter. Missed samples are discarded. No telemetry queue is saved to disk. The mod logs fixed messages and suppresses repeated warnings for one hour. Debug mode adds startup and recovery messages without credentials or request bodies.
 

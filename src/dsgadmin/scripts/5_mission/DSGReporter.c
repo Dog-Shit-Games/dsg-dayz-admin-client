@@ -3,10 +3,24 @@ class DSGPost : RestCallback
     // Weak reference. A callback arriving after shutdown has no work to do.
     DSGReporter owner;
 
+    // Only the empty JSON object acknowledges a report. Never interpret fields
+    // or log a response. Bound work even if an intermediary sends a large page.
+    protected bool IsAcknowledgment(string body)
+    {
+        if (body.Length() < 2 || body.Length() > 8192)
+            return false;
+
+        body.Replace(" ", "");
+        body.Replace("\t", "");
+        body.Replace("\r", "");
+        body.Replace("\n", "");
+        return body == "{}";
+    }
+
     override void OnSuccess(string data, int dataSize)
     {
         if (owner)
-            owner.Complete(this, true);
+            owner.Complete(this, IsAcknowledgment(data));
     }
 
     override void OnError(int errorCode)
