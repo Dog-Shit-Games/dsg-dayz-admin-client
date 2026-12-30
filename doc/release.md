@@ -1,6 +1,6 @@
 # Release from Windows
 
-**PA-05 blocks all uploads.** DayZDiag 1.30 sent test credentials to an untrusted TLS peer with the wrong hostname. Only use disposable loopback trials. The upload script refuses live operations until a reviewed change clears the production server checks. The release procedure below describes that future step.
+**PA-05 blocks all uploads.** DayZDiag 1.30 sent test credentials to an untrusted TLS peer with the wrong hostname. Only use disposable test credentials. The upload script refuses live operations until a reviewed change clears the production server checks. The release procedure below describes that future step.
 
 Publication is a separate manual step. A commit, tag or build never uploads the mod.
 

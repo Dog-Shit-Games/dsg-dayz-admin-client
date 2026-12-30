@@ -96,22 +96,69 @@ class DSGAdminSettings
             return false;
 
         // PA-05 safety gate. DayZDiag 1.30 sent credentials to an untrusted
-        // TLS peer. Only the public fixture on literal loopback may be used.
+        // TLS peer. Only the public fixture may be used.
         if (client_id != "11111111-1111-4111-8111-111111111111")
             return false;
         if (api_key != "example-only-do-not-use-in-production")
             return false;
 
-        string origin = "https://127.0.0.1";
-        if (api_url == origin)
-            return true;
-
-        string prefix = origin + ":";
-        int size = api_url.Length() - prefix.Length();
-        if (api_url.IndexOf(prefix) != 0 || size < 1 || size > 5)
+        string prefix = "https://";
+        int start = prefix.Length();
+        int size = api_url.Length();
+        if (api_url.IndexOf(prefix) != 0 || size <= start)
             return false;
 
-        string port = api_url.Substring(prefix.Length(), size);
+        int hostEnd = api_url.IndexOfFrom(start, ":");
+        if (hostEnd < 0)
+            hostEnd = size;
+        if (hostEnd == start || hostEnd - start > 253)
+            return false;
+
+        // Validate each DNS label. All-numeric hosts must be dotted IPv4.
+        string letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        string digits = "0123456789";
+        int labelStart = start;
+        int labels = 0;
+        bool numericHost = true;
+        bool validIPv4 = true;
+        for (int i = start; i <= hostEnd; i++)
+        {
+            string symbol = ".";
+            if (i < hostEnd)
+                symbol = api_url.Get(i);
+            if (symbol == ".")
+            {
+                int width = i - labelStart;
+                if (width < 1 || width > 63)
+                    return false;
+                if (api_url.Get(i - 1) == "-")
+                    return false;
+                if (numericHost && validIPv4)
+                {
+                    string octet = api_url.Substring(labelStart, width);
+                    if (width > 3 || (width > 1 && octet.Get(0) == "0") || octet.ToInt() > 255)
+                        validIPv4 = false;
+                }
+                labels++;
+                labelStart = i + 1;
+            }
+            else if (digits.IndexOf(symbol) < 0)
+            {
+                if (letters.IndexOf(symbol) < 0 && (symbol != "-" || i == labelStart))
+                    return false;
+                numericHost = false;
+            }
+        }
+        if (numericHost && (!validIPv4 || labels != 4))
+            return false;
+
+        if (hostEnd == size)
+            return true;
+        int portSize = size - hostEnd - 1;
+        if (portSize < 1 || portSize > 5)
+            return false;
+
+        string port = api_url.Substring(hostEnd + 1, portSize);
         int portNumber = port.ToInt();
         return portNumber > 0 && portNumber <= 65535 && portNumber.ToString() == port;
     }

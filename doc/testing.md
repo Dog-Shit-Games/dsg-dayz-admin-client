@@ -14,7 +14,7 @@ From the public spec checkout, run the following command with paths to your disp
 go run ./cmd/mock -listen 127.0.0.1:8443 -cert C:\test\chain.pem -key C:\test\key.pem
 ```
 
-Use the [loopback example](../examples/loopback.json.example). The mod initiates connections only to the literal loopback address. Never point the mock at production data.
+Use the [loopback example](../examples/loopback.json.example). Repeat with a remote test receiver by changing only `api_url`. Verify the selected receiver gets the heartbeat and the original receiver gets no further requests after restart. Never point the mock at production data.
 
 ## Dedicated server checks
 

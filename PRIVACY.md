@@ -1,8 +1,8 @@
 # Outbound traffic
 
-**Do not use real keys.** DayZDiag 1.30 accepted a certificate it should have rejected. PA-05 restricts this build to the public disposable fixture and a literal `https://127.0.0.1` origin with an optional port. Keep the test receiver local and configure it to never redirect.
+**Do not use real keys.** DayZDiag 1.30 accepted a certificate it should have rejected. PA-05 restricts this build to the public disposable fixture. Choose a trusted HTTPS receiver and configure it to never redirect.
 
-This server-only mod sends one type of message. It initiates requests only at the loopback origin in `$profile:DSGAdmin/config.json`. The mod has no default service, secondary endpoint, tracking pixel, update check or inbound control channel. TLS negotiation occurs before sending a heartbeat. As with any connection, the receiver can observe the source network address and time.
+This server-only mod sends one type of message. It initiates requests only at the configured HTTPS origin in `$profile:DSGAdmin/config.json`. The mod has no default service, secondary endpoint, tracking pixel, update check or inbound control channel. TLS negotiation occurs before sending a heartbeat. As with any connection, the receiver can observe the source network address and time.
 
 ## What leaves the host
 
@@ -27,4 +27,4 @@ The default interval is 15 seconds. A failed call delays the next sample with bo
 
 Keep the profile readable only by the server account and trusted operators. The public test pair grants no access to a real backend. Use an isolated receiver with disposable data. Disable telemetry with `enabled: false` and restart, or remove the mod from `-serverMod`. Removing only the profile causes the next start to create an inactive one.
 
-Use a direct local HTTPS route. The native HTTP stack controls redirects and certificate validation. [Verify these behaviors with disposable credentials](doc/testing.md) before any real use. The operator of your chosen service determines how long it retains telemetry. Steam distribution and DayZ's own network activity are separate from this mod.
+Use a direct HTTPS route. The native HTTP stack controls redirects and certificate validation. [Verify these behaviors with disposable credentials](doc/testing.md) before any real use. The operator of your chosen service determines how long it retains telemetry. Steam distribution and DayZ's own network activity are separate from this mod.
