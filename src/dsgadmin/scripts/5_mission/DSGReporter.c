@@ -51,19 +51,26 @@ class DSGReporter : Managed
         return id;
     }
 
+    protected bool BeginRun()
+    {
+        string nextId = NewInstanceId();
+        if (nextId == m_Settings.client_id || nextId == m_InstanceId)
+        {
+            Warn("[DSGAdmin] Cannot start a distinct run. Retrying later.");
+            Schedule(false);
+            return false;
+        }
+        m_InstanceId = nextId;
+        m_LastSequence = 0;
+        return true;
+    }
+
     void Start()
     {
         m_Settings = DSGAdminSettings.Load();
         if (!m_Settings)
             return;
 
-        m_InstanceId = NewInstanceId();
-        if (m_InstanceId == m_Settings.client_id)
-        {
-            Warn("[DSGAdmin] Run ID matches registration. Telemetry paused until restart.");
-            return;
-        }
-        m_LastSequence = 0;
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Send, 1000, false);
@@ -84,11 +91,11 @@ class DSGReporter : Managed
         if (!m_Settings || m_Pending || !g_Game)
             return;
 
-        // Never wrap the counter or reuse a sequence within this run.
-        if (m_LastSequence >= 2147483647)
+        // Start a new run before any addition could overflow a signed integer.
+        if (m_InstanceId == "" || m_LastSequence >= 2147483647)
         {
-            Warn("[DSGAdmin] Sequence exhausted. Telemetry paused until restart.");
-            return;
+            if (!BeginRun())
+                return;
         }
 
         string body;

@@ -44,7 +44,7 @@ class DSGHeartbeat
         sequence_number = sequenceNumber;
 
         // GetHostName is client-side. Keep the registration label at the backend.
-        server.name = "DayZ " + auth.client_id.Substring(0, 8);
+        server.name = "DayZ Server";
         g_Game.GetWorldName(server.world_name);
         g_Game.GetVersion(server.game_version);
         server.max_players = g_Game.ServerConfigGetInt("maxPlayers");

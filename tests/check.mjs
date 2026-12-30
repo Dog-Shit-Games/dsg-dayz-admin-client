@@ -127,8 +127,9 @@ const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]
 
 test('generate a lowercase UUID v4 once per reporter start', () => {
   assert.equal(reporter.match(/m_InstanceId\s*=(?!=)/g)?.length, 1)
-  assert.match(reporter, /m_InstanceId = NewInstanceId\(\);\s+if \(m_InstanceId == m_Settings\.client_id\)\s*\{[^}]*return;/)
-  assert.match(reporter, /void Start\(\)[^}]*m_InstanceId = NewInstanceId\(\);/)
+  assert.match(reporter, /if \(m_InstanceId == "" \|\| m_LastSequence >= 2147483647\)\s*\{\s*if \(!BeginRun\(\)\)\s*return;/)
+  assert.match(heartbeat, /server.name = "DayZ Server";/)
+  assert.doesNotMatch(heartbeat, /server\.name\s*=.*client_id/)
   assert.match(heartbeat, /instance_id = instanceId;/)
   const generation = reporter.split('protected string NewInstanceId()')[1].split('\n    }')[0]
     .replace(/\b(?:string|int) /g, 'let ')
@@ -141,9 +142,18 @@ test('generate a lowercase UUID v4 once per reporter start', () => {
 })
 
 test('consume a sequence once per attempted POST, including failed calls', () => {
-  const start = reporter.split('void Start()')[1].split('void Stop()')[0]
-  assert.match(start, /m_LastSequence = 0;[\s\S]*CallLater\(this.Send,/)
-  assert.match(reporter, /if \(m_LastSequence >= 2147483647\)[^}]*return;/)
+  const begin = reporter.split('protected bool BeginRun()')[1].split('\n    }')[0]
+    .replace('string nextId', 'let nextId')
+  const prior = '22222222-2222-4222-8222-222222222222'
+  const client_id = '11111111-1111-4111-8111-111111111111'
+  const fresh = '33333333-3333-4333-8333-333333333333'
+  for (const next of [prior, client_id, fresh]) {
+    const ctx = { m_LastSequence: 2147483647, m_InstanceId: prior, m_Settings: { client_id },
+      NewInstanceId: () => next, Warn: () => {}, Schedule: success => assert.equal(success, false) }
+    assert.equal(runInNewContext('(() => ' + begin + '})()', ctx), next === fresh)
+    assert.equal(ctx.m_LastSequence, next === fresh ? 0 : 2147483647)
+    assert.equal(ctx.m_InstanceId, next === fresh ? fresh : prior)
+  }
   assert.match(reporter, /sample\.Encode\(m_Settings, m_InstanceId, m_LastSequence \+ 1, body\)/)
   assert.match(heartbeat, /sequence_number = sequenceNumber;/)
   assert.equal(reporter.match(/m_LastSequence\+\+/g)?.length, 1)
