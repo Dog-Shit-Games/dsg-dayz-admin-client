@@ -30,13 +30,13 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
   assert.match(profile, /bool enabled = false/)
   assert.match(profile, /heartbeat_interval_seconds = 15/)
   assert.match(profile, /heartbeat_interval_seconds < 5 \|\| heartbeat_interval_seconds > 3600/)
-  assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https:\/\/[a-z0-9]/i)
+  assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https?:\/\/[a-z0-9]/i)
   const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')
   for (const path of paths)
     assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|\.env(\..*)?)$/i)
 })
 
-test('PA-05 accepts configurable HTTPS origins and per-server credentials', () => {
+test('PA-05 accepts HTTP and HTTPS origins and per-server credentials', () => {
   const example = JSON.parse(read('examples/loopback.json.example'))
   assert.equal(example.enabled, true)
   assert.equal(example.api_url, 'https://127.0.0.1:8443')
@@ -62,17 +62,18 @@ test('PA-05 accepts configurable HTTPS origins and per-server credentials', () =
     .replace('port.ToInt()', 'Number(port)').replace('portNumber.ToString()', 'String(portNumber)')
   const validate = obj => runInNewContext('(() => ' + code + '})()', { ...example, ...obj })
   assert.equal(validate({}), true)
-  for (const host of ['127.0.0.1', '192.168.1.25:8443', '203.0.113.42', 'localhost',
-    'DayZ-01.example.org:65535', '1234.example.org:1'])
-    assert.equal(validate({ api_url: 'https://' + host }), true, host)
-  for (const api_url of ['http://127.0.0.1', '', 'https://', 'https://:443', 'https://a:',
-    'https://a:443:1', 'https://a:0443', 'https://a#fragment', 'https://a b', 'https://a%2fb',
-    'https://.a', 'https://a..b', 'https://a.', 'https://-a', 'https://a-.b',
-    'https://' + 'a'.repeat(64), 'https://' + 'abc.'.repeat(63) + 'ab',
-    'https://256.0.0.1', 'https://127.1', 'https://010.0.0.1', 'https://1.2.3.4.5',
-    'https://127.0.0.1@evil.invalid', 'https://127.0.0.1:0', 'https://127.0.0.1:65536',
-    'https://127.0.0.1:443/', 'https://127.0.0.1?x=1', 'https://127.0.0.1:123x'])
+  for (const api_url of ['', 'ftp://example.org', 'http:/example.org', '//example.org', 'xhttp://a'])
     assert.equal(validate({ api_url }), false, api_url)
+  for (const prefix of ['http://', 'https://']) {
+    for (const host of ['127.0.0.1', '192.168.1.25:8080', '203.0.113.42', 'localhost',
+      'DayZ-01.example.org:65535', '1234.example.org:1'])
+      assert.equal(validate({ api_url: prefix + host }), true, prefix + host)
+    for (const host of ['', ':443', 'a:', 'a:443:1', 'a:0443', 'a#fragment', 'a b', 'a%2fb',
+      '.a', 'a..b', 'a.', '-a', 'a-.b', 'a'.repeat(64), 'abc.'.repeat(63) + 'ab',
+      '256.0.0.1', '127.1', '010.0.0.1', '1.2.3.4.5', '127.0.0.1@evil.invalid',
+      '127.0.0.1:0', '127.0.0.1:65536', '127.0.0.1:443/', '127.0.0.1?x=1', '127.0.0.1:123x'])
+      assert.equal(validate({ api_url: prefix + host }), false, prefix + host)
+  }
   assert.equal(validate({ api_url: 'https://dayz.example.org',
     client_id: '11111111-1111-4111-8111-111111111112', api_key: 'test-server-key' }), true)
   for (const blank of ['', '   ']) {

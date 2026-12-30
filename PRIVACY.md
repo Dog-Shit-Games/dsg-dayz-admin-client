@@ -1,8 +1,8 @@
 # Outbound traffic
 
-Use a dedicated credential pair for each server. DayZDiag 1.30 accepted an untrusted certificate with the wrong hostname. Dedicated server behavior is unverified. Use a trusted HTTPS receiver without redirects.
+Use a dedicated credential pair for each server. DayZDiag 1.30 accepted an untrusted certificate with the wrong hostname. Dedicated server behavior is unverified. Use a trusted receiver without redirects.
 
-This server-only mod sends one type of message. It initiates requests only at the configured HTTPS origin in `$profile:DSGAdmin/config.json`. The mod has no default service, secondary endpoint, tracking pixel, update check or inbound control channel. TLS negotiation occurs before sending a heartbeat. As with any connection, the receiver can observe the source network address and time.
+This server-only mod sends one type of message. It initiates requests only at the configured HTTP or HTTPS origin in `$profile:DSGAdmin/config.json`. The mod has no default service, secondary endpoint, tracking pixel, update check or inbound control channel. HTTPS uses native TLS. HTTP sends the client ID, API key and telemetry in cleartext. As with any connection, the receiver can observe the source network address and time.
 
 ## What leaves the host
 
@@ -27,4 +27,4 @@ The default interval is 15 seconds. A failed call delays the next sample with bo
 
 Keep the profile readable only by the server account and trusted operators. Use the public example pair only with the test receiver. Revoke exposed credentials at the receiver. Disable telemetry with `enabled: false` and restart, or remove the mod from `-serverMod`. Removing only the profile causes the next start to create an inactive one.
 
-Use a direct HTTPS route. The native HTTP stack controls redirects and certificate validation. Follow-up testing is tracked in [DSG-02](https://github.com/Dog-Shit-Games/dsg-dayz-admin-client/issues/10). The operator of your chosen service determines how long it retains telemetry. Steam distribution and DayZ's own network activity are separate from this mod.
+Use a direct endpoint. The native HTTP stack controls redirects and certificate validation. Follow-up testing is tracked in [DSG-02](https://github.com/Dog-Shit-Games/dsg-dayz-admin-client/issues/10). The operator of your chosen service determines how long it retains telemetry. Steam distribution and DayZ's own network activity are separate from this mod.

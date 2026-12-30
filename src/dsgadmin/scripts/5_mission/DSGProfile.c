@@ -99,6 +99,9 @@ class DSGAdminSettings
             return false;
 
         string prefix = "https://";
+        if (api_url.IndexOf("http://") == 0)
+            prefix = "http://";
+
         int start = prefix.Length();
         int size = api_url.Length();
         if (api_url.IndexOf(prefix) != 0 || size <= start)

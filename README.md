@@ -2,7 +2,7 @@
 
 **Pre-Alpha. Unsupported development build. Do not use in production.**
 
-Configure the HTTPS receiver and per-server credentials in the server profile. DayZ handles HTTPS using its native defaults. See the [traffic disclosure](PRIVACY.md) for known limitations. Breaking changes are expected.
+Configure the HTTP or HTTPS receiver and per-server credentials in the server profile. HTTP sends credentials and telemetry in cleartext. DayZ handles HTTPS using its native defaults. See the [traffic disclosure](PRIVACY.md) for known limitations. Breaking changes are expected.
 
 This dedicated server mod sends periodic status snapshots. It reports only the `reports_status` capability. Players need no mod. The first start creates an inactive profile, and the game server can run without a reachable API.
 
