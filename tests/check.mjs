@@ -128,12 +128,15 @@ const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]
 
 test('only an empty JSON object acknowledges a heartbeat', () => {
   const check = reporter.split('protected bool IsAcknowledgment(string body)')[1].split('\n    }')[0]
-    .replaceAll('body.Length()', 'body.length')
-    .replaceAll('body.Replace(', 'body = body.replaceAll(')
+    .replace(/\b(?:int|string) /g, 'let ')
+    .replace('body.Length()', 'body.length')
+    .replace('body.Substring(offset, count)', 'body.slice(offset, offset + count)')
+    .replaceAll('part.Replace(', 'part = part.replaceAll(')
   const accepted = body => runInNewContext('(() => ' + check + '})()', { body })
-  for (const body of ['{}', ' \t{\r\n }\n', '{ }'])
+  for (const body of ['{}', ' \t{\r\n }\n', '{ }', '{}'.padEnd(8193),
+    ' '.repeat(1023) + '{}' + '\t'.repeat(9000), '{' + '\r\n'.repeat(8192) + '}'])
     assert.equal(accepted(body), true)
-  for (const body of ['', ' ', 'null', '[]', '{}{}', '<html>', '{"action":1}', '{\v}', '{}\0', '{}'.padEnd(8193)])
+  for (const body of ['', ' ', 'null', '[]', '{}{}', '<html>', '{"action":1}', '{\v}', '{}\0', '{}'.padEnd(8193) + 'x', '{'.padEnd(8193) + '1}'])
     assert.equal(accepted(body), false)
 })
 
