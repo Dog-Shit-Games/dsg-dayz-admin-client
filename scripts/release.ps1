@@ -14,8 +14,8 @@ Push-Location $root
 try {
     $source = Join-Path $root 'src\dsgadmin'
     $script = Get-Content -Raw -LiteralPath "$source\scripts\5_mission\DSGHeartbeat.c"
-    if (!$script.Contains('string mod_version = "' + $Version + '";')) {
-        throw 'Version must match the heartbeat version in DSGHeartbeat.c.'
+    if (!$script.Contains('string version = "' + $Version + '";')) {
+        throw 'Version must match the heartbeat agent version in DSGHeartbeat.c.'
     }
     $id = [Guid]::NewGuid().ToString('N')
     if ($Trial) {

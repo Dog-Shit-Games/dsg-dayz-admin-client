@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const read = path => readFileSync(path, 'utf8')
+const read = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
 const root = 'src/dsgadmin'
 const mission = root + '/scripts/5_mission/'
 const profile = read(mission + 'DSGProfile.c')
@@ -83,20 +83,69 @@ test('only asynchronous heartbeats and no raw callback output', () => {
   assert.doesNotMatch(heartbeat, /GetIdentity|GetPlainId|GetId|GetPosition|GetSteam/)
 })
 
-test('candidate fields match the optional sibling spec fixture', () => {
-  const expected = ['auth', 'server_name', 'map', 'game_version', 'mod_version', 'player_count',
-    'max_players', 'uptime_seconds', 'heartbeat_interval_seconds']
-  const fields = Array.from(heartbeat.split('class DSGHeartbeat')[1].matchAll(/^    (?:ref DSGAuth|string|int) (\w+)/gm), m => m[1])
+test('candidate request contains only the documented status fields', () => {
+  const fields = name => {
+    const body = heartbeat.split('class ' + name + '\n{')[1].split('\n}')[0]
+    return Array.from(body.matchAll(/^    (?:ref )?[\w<>]+ (\w+)\s*[;=]/gm),
+      m => m[1] === 'world_name' ? 'map' : m[1]).sort()
+  }
+  const shape = {
+    DSGHeartbeat: ['agent', 'auth', 'capabilities', 'instance_id', 'sequence_number', 'server', 'status'],
+    DSGAuth: ['api_key', 'client_id'],
+    DSGHeartbeatAgent: ['name', 'version'],
+    DSGHeartbeatServer: ['game_version', 'map', 'max_players', 'name'],
+    DSGHeartbeatStatus: ['heartbeat_interval_seconds', 'player_count', 'uptime_seconds']
+  }
+  for (const [name, expected] of Object.entries(shape))
+    assert.deepEqual(fields(name), expected, name)
   assert.ok(heartbeat.includes('json.Replace("\\"world_name\\":", "\\"map\\":")'))
-  assert.deepEqual(fields.map(name => name === 'world_name' ? 'map' : name), expected)
+  assert.match(heartbeat, /capabilities = \{"reports_status"\};/)
+  assert.match(heartbeat, /string name = "dsg-dayz-admin-client";/)
+  assert.match(heartbeat, /string version = "0\.2\.0";/)
+  assert.match(heartbeat, /status\.heartbeat_interval_seconds = settings\.heartbeat_interval_seconds;/)
+  assert.doesNotMatch(heartbeat, /\b(?:extensions|server_name|mod_version)\b/)
+  const success = reporter.split('override void OnSuccess')[1].split('override void OnError')[0]
+  assert.doesNotMatch(success.slice(success.indexOf('{')), /\b(?:data|dataSize)\b/)
   assert.doesNotMatch(profile, /bool debug\b/)
   assert.ok(profile.includes('json.Replace("\\"debugLog\\"", "\\"debug\\"")'))
   if (process.env.DSG_SPEC_DIR) {
     const fixture = JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/heartbeat.json'))
-    assert.deepEqual(Object.keys(fixture).sort(), expected.sort())
-    assert.deepEqual(Object.keys(fixture.auth).sort(), ['api_key', 'client_id'])
-    assert.equal(fixture.heartbeat_interval_seconds, 15)
+    assert.deepEqual(Object.keys(fixture).sort(), shape.DSGHeartbeat)
+    assert.deepEqual(Object.keys(fixture.auth).sort(), shape.DSGAuth)
+    assert.deepEqual(Object.keys(fixture.server).sort(), shape.DSGHeartbeatServer)
+    assert.deepEqual(Object.keys(fixture.status).sort(), shape.DSGHeartbeatStatus)
+    assert.deepEqual(fixture.agent, { name: 'dsg-dayz-admin-client', version: '0.2.0' })
+    assert.deepEqual(fixture.capabilities, ['reports_status'])
+    assert.equal(fixture.status.heartbeat_interval_seconds, 15)
+    assert.equal(fixture.sequence_number, 1)
+    assert.match(fixture.instance_id, uuidV4)
   }
+})
+
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+
+test('generate a lowercase UUID v4 once per reporter start', () => {
+  assert.equal(reporter.match(/m_InstanceId\s*=/g)?.length, 1)
+  assert.match(reporter, /void Start\(\)[^}]*m_InstanceId = NewInstanceId\(\);/)
+  assert.match(heartbeat, /instance_id = instanceId;/)
+  const generation = reporter.split('protected string NewInstanceId()')[1].split('\n    }')[0]
+    .replace(/\b(?:string|int) /g, 'let ')
+    .replaceAll('hex.Get(', 'hex.charAt(')
+  // Cover both ends of DayZ RandomInt's half-open ranges deterministically.
+  for (const RandomInt of [(min, max) => min, (min, max) => max - 1]) {
+    const id = runInNewContext('(() => ' + generation + '})()', { Math: { RandomInt } })
+    assert.match(id, uuidV4)
+  }
+})
+
+test('consume a sequence once per attempted POST, including failed calls', () => {
+  assert.match(reporter, /void Start\(\)[^}]*m_LastSequence = 0;/)
+  assert.match(reporter, /if \(m_LastSequence >= 2147483647\)[^}]*return;/)
+  assert.match(reporter, /sample\.Encode\(m_Settings, m_InstanceId, m_LastSequence \+ 1, body\)/)
+  assert.match(heartbeat, /sequence_number = sequenceNumber;/)
+  assert.equal(reporter.match(/m_LastSequence\+\+/g)?.length, 1)
+  assert.match(reporter, /m_LastSequence\+\+;\s+int state = context\.POST\(/)
+  assert.doesNotMatch(reporter.slice(reporter.indexOf('void Complete(')), /m_LastSequence/)
 })
 
 test('exercise the actual retry arithmetic over seven days and recovery', () => {

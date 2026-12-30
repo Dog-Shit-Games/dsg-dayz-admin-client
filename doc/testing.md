@@ -2,7 +2,7 @@
 
 ## Fast checks
 
-Run `node --test tests/check.mjs` with Node.js 22 or newer and Git. Optionally set `$env:DSG_SPEC_DIR = '../dsg-dayz-admin-spec'` in PowerShell to compare the fields with the shared fixture. Standard GitHub-hosted runners perform static checks and simulate seven days of retry arithmetic. They do not compile Enforce Script, exercise the game or use signing credentials.
+Run `node --test tests/check.mjs` with Node.js 22 or newer and Git. The workflow reads the public [candidate fixture](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/b0f01278aa77563b758262fb6b3bda1f509e08d4/examples). For the same comparison in PowerShell, set `$env:DSG_SPEC_DIR = '../dsg-dayz-admin-spec'` with the matching candidate checked out. Standard GitHub-hosted runners perform static checks and simulate seven days of retry arithmetic. They do not compile Enforce Script, exercise the game or use signing credentials.
 
 ## Local receiver
 
@@ -21,10 +21,16 @@ Use the [loopback example](../examples/loopback.json.example). The mod initiates
 Use an isolated test server with the packed PBO and no file patching. Record build, OS, map, player count and server version. Keep endpoints, credentials, logs and fleet details private.
 
 1. Check first boot and restart. An empty profile should create an inactive file once. Confirm a modified profile survives a restart. Try disabled, truncated, oversized and invalid profiles and a non-HTTPS origin. Verify zero outbound calls and normal game startup, joins and shutdown.
-2. Start the [spec mock over HTTPS](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/blob/main/doc/testing.md) using the loopback address. Use only the public disposable fixture pair. Verify a direct JSON POST, HTTP 200 with `{}`, the eight telemetry fields, no player identifiers and the configured interval at two different settings. Compare observed calls against [PRIVACY.md](../PRIVACY.md). Switch receivers via config alone.
+2. Start the [spec mock over HTTPS](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/blob/b0f01278aa77563b758262fb6b3bda1f509e08d4/doc/testing.md) using the loopback address. Use only the public disposable fixture pair. Verify a direct JSON POST, HTTP 200 with `{}`, the nested `agent`, `server` and `status` fields, `capabilities` equal to `["reports_status"]`, no extensions or player identifiers and the configured interval at two different settings. Compare observed calls against [PRIVACY.md](../PRIVACY.md). Switch receivers via config alone.
 3. Reject untrusted certificates and mismatched hostnames. Use separate local test ports to exercise 301, 302, 307 and 308 responses to a different origin and to cleartext HTTP. Check that no credentials arrive there or appear in logs, including debug mode. Keep the mod restricted until every check passes on the target server. Use only direct endpoints. The mod cannot override native redirect policy.
 4. Have the receiver simulate 401, 429, 503, slow responses and dropped connections. Confirm at most one pending call, no backlog, decreasing request frequency and a single fresh sample after recovery. A native timeout triggers backoff. If the engine loses a callback entirely, the mod suspends new requests until it completes or the mission restarts.
 5. Compare frame times, server FPS, memory, log growth and join/leave behavior with telemetry off, working and disconnected under the same load. During a sustained outage, delays double to five minutes or the configured interval if longer, plus up to 10% jitter. Warnings are limited to once per hour. Check clean shutdown while a request is pending.
+
+## Run identity and ordering
+
+Capture only the non-secret metadata of disposable test requests. Confirm the first attempted POST has a lowercase UUID v4 and sequence 1. Check that the next POST keeps that ID and advances to 2. Drop an attempt, then verify the next received sequence has a gap and the recovered sample is fresh. Preflight failures that send no request should consume no sequence numbers.
+
+Restart the mission and verify a different run ID and a first sequence of 1. Respond with a nonempty success body and confirm that its contents cause no actions or extra traffic.
 
 ## After PA-05 is resolved
 

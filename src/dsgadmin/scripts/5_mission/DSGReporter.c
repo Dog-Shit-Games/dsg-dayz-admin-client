@@ -28,6 +28,28 @@ class DSGReporter : Managed
     protected ref DSGBackoff m_Backoff = new DSGBackoff();
     protected ref DSGPost m_Pending;
     protected float m_NextLog = 0;
+    protected string m_InstanceId;
+    protected int m_LastSequence = 0;
+
+    // Local correlation only. The ID is public and never used for authorization.
+    protected string NewInstanceId()
+    {
+        string hex = "0123456789abcdef";
+        string id = "";
+        for (int i = 0; i < 32; i++)
+        {
+            if (i == 8 || i == 12 || i == 16 || i == 20)
+                id += "-";
+
+            if (i == 12)
+                id += "4";
+            else if (i == 16)
+                id += hex.Get(Math.RandomInt(8, 12));
+            else
+                id += hex.Get(Math.RandomInt(0, 16));
+        }
+        return id;
+    }
 
     void Start()
     {
@@ -35,6 +57,8 @@ class DSGReporter : Managed
         if (!m_Settings)
             return;
 
+        m_InstanceId = NewInstanceId();
+        m_LastSequence = 0;
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Send, 1000, false);
@@ -55,9 +79,16 @@ class DSGReporter : Managed
         if (!m_Settings || m_Pending || !g_Game)
             return;
 
+        // Never wrap the counter or reuse a sequence within this run.
+        if (m_LastSequence >= 2147483647)
+        {
+            Warn("[DSGAdmin] Sequence exhausted. Telemetry paused until restart.");
+            return;
+        }
+
         string body;
         DSGHeartbeat sample = new DSGHeartbeat();
-        if (!sample.Encode(m_Settings, body))
+        if (!sample.Encode(m_Settings, m_InstanceId, m_LastSequence + 1, body))
         {
             Schedule(false);
             return;
@@ -84,6 +115,8 @@ class DSGReporter : Managed
         m_Pending = request;
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.CheckTimeout, 30000, false);
         context.SetHeader("application/json");
+        // Consume the sequence exactly once, including synchronous errors.
+        m_LastSequence++;
         int state = context.POST(request, "heartbeat", body);
         if (state >= ERestResultState.EREST_ERROR || state < 0)
             Complete(request, false);
