@@ -6,13 +6,13 @@ This server-only mod sends one type of message. It initiates requests only at th
 
 ## What leaves the host
 
-After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/b0f01278aa77563b758262fb6b3bda1f509e08d4) is `0.2.0-pre.1`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
+After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/fdac84d69469e50e377f3f0fe7368fb39cef8006) is `0.2.0-pre.1`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
 
 The receiver sees the following additional fields.
 
 | Field | Data sent |
 | --- | --- |
-| `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID. |
+| `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID distinct from the registration ID. |
 | `sequence_number` | An integer starting at 1, consumed by every attempted POST, including failures. The receiver may see gaps. |
 | `capabilities` | Only `["reports_status"]`. |
 | `agent` | The name `dsg-dayz-admin-client` and version `0.2.0`. |

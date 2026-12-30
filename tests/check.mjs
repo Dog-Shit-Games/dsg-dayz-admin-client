@@ -119,13 +119,15 @@ test('candidate request contains only the documented status fields', () => {
     assert.equal(fixture.status.heartbeat_interval_seconds, 15)
     assert.equal(fixture.sequence_number, 1)
     assert.match(fixture.instance_id, uuidV4)
+    assert.notEqual(fixture.instance_id, fixture.auth.client_id)
   }
 })
 
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 test('generate a lowercase UUID v4 once per reporter start', () => {
-  assert.equal(reporter.match(/m_InstanceId\s*=/g)?.length, 1)
+  assert.equal(reporter.match(/m_InstanceId\s*=(?!=)/g)?.length, 1)
+  assert.match(reporter, /m_InstanceId = NewInstanceId\(\);\s+if \(m_InstanceId == m_Settings\.client_id\)\s*\{[^}]*return;/)
   assert.match(reporter, /void Start\(\)[^}]*m_InstanceId = NewInstanceId\(\);/)
   assert.match(heartbeat, /instance_id = instanceId;/)
   const generation = reporter.split('protected string NewInstanceId()')[1].split('\n    }')[0]
@@ -139,7 +141,8 @@ test('generate a lowercase UUID v4 once per reporter start', () => {
 })
 
 test('consume a sequence once per attempted POST, including failed calls', () => {
-  assert.match(reporter, /void Start\(\)[^}]*m_LastSequence = 0;/)
+  const start = reporter.split('void Start()')[1].split('void Stop()')[0]
+  assert.match(start, /m_LastSequence = 0;[\s\S]*CallLater\(this.Send,/)
   assert.match(reporter, /if \(m_LastSequence >= 2147483647\)[^}]*return;/)
   assert.match(reporter, /sample\.Encode\(m_Settings, m_InstanceId, m_LastSequence \+ 1, body\)/)
   assert.match(heartbeat, /sequence_number = sequenceNumber;/)

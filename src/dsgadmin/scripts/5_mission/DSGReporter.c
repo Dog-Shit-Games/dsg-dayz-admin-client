@@ -58,6 +58,11 @@ class DSGReporter : Managed
             return;
 
         m_InstanceId = NewInstanceId();
+        if (m_InstanceId == m_Settings.client_id)
+        {
+            Warn("[DSGAdmin] Run ID matches registration. Telemetry paused until restart.");
+            return;
+        }
         m_LastSequence = 0;
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
