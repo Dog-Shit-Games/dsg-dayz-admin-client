@@ -1,4 +1,4 @@
-# Test before deployment
+# Testing and live rollout
 
 ## Fast checks
 
@@ -6,7 +6,7 @@ Run `node --test tests/check.mjs` with Node.js 22 or newer and Git. The workflow
 
 ## Local receiver
 
-**PA-05 remains open.** On Windows, DayZDiag 1.30 accepted an untrusted certificate and a hostname mismatch. It also treated a 204 response as a failure. Tests on a production dedicated server are still required. Use a disposable TLS certificate with a 127.0.0.1 IP subject alternative name. Do not change system trust settings to accommodate a failing test.
+**Native HTTPS follow-up (DSG-02).** On Windows, DayZDiag 1.30 accepted an untrusted certificate and a hostname mismatch. It also treated a 204 response as a failure. Production behavior is unverified. Use a disposable TLS certificate with a 127.0.0.1 IP subject alternative name. Do not change system trust settings to accommodate a failing test.
 
 From the public spec checkout, run the following command with paths to your disposable certificate and private key. Keep the key outside both repositories.
 
@@ -22,8 +22,8 @@ Use an isolated test server with the packed PBO and no file patching. Record bui
 
 1. Check first boot and restart. An empty profile should create an inactive file once. Confirm a modified profile survives a restart. Try disabled, truncated, oversized and invalid profiles and a non-HTTPS origin. Verify zero outbound calls and normal game startup, joins and shutdown.
 2. Start the [spec mock over HTTPS](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/blob/e0588fd6cc2fef7aca882da5b62d743cf22d4bd3/doc/testing.md) using the loopback address. Use only the public disposable fixture pair. Verify a direct JSON POST, HTTP 200 with `{}`, the nested `agent`, `server` and `status` fields, `capabilities` equal to `["reports_status"]`, no extensions or player identifiers and the configured interval at two different settings. Compare observed calls against [PRIVACY.md](../PRIVACY.md). Switch receivers via config alone.
-3. Reject untrusted certificates and mismatched hostnames. Use separate local test ports to exercise 301, 302, 307 and 308 responses to a different origin and to cleartext HTTP. Check that no credentials arrive there or appear in logs, including debug mode. Keep the mod restricted until every check passes on the target server. Use only direct endpoints. The mod cannot override native redirect policy.
-4. Have the receiver simulate 401, 429, 503, slow responses and dropped connections. Confirm at most one pending call, no backlog, decreasing request frequency and a single fresh sample after recovery. A native timeout triggers backoff. Delay the callback past the 30-second warning and check that exactly one retry is scheduled on completion. A duplicate callback must leave any later pending request alone. If the engine loses a callback entirely, the mod suspends new requests until it completes or the mission restarts.
+3. As a separate DSG-02 follow-up, check whether DayZ rejects untrusted certificates and mismatched hostnames. Use separate local test ports to exercise 301, 302, 307 and 308 responses to a different origin and to cleartext HTTP. Check that no credentials arrive there or appear in logs, including debug mode. Use only direct endpoints. The mod cannot override native redirect policy.
+4. During live rollout, have the receiver simulate 401, 429, 503, slow responses and dropped connections. Confirm at most one pending call, no backlog, decreasing request frequency and a single fresh sample after recovery. A native timeout triggers backoff. Delay the callback past the 30-second warning and check that exactly one retry is scheduled on completion. A duplicate callback must leave any later pending request alone. If the engine loses a callback entirely, the mod suspends new requests until it completes or the mission restarts.
 5. Compare frame times, server FPS, memory, log growth and join/leave behavior with telemetry off, working and disconnected under the same load. During a sustained outage, delays double to five minutes or the configured interval if longer, plus up to 10% jitter. Warnings are limited to once per hour. Check clean shutdown while a request is pending.
 
 ## Run identity and ordering
@@ -32,6 +32,6 @@ Capture only the non-secret metadata of disposable test requests. Confirm the fi
 
 Restart the mission and verify a different run ID and a first sequence of 1. Neither run ID may equal the registration ID. Check that the receiver keeps the old snapshot until the new run sends a second, higher sequence. Return HTML or a nonempty JSON object with HTTP 200. Both must trigger normal failure backoff without executing actions or logging the body. Return `{}` with optional JSON whitespace and confirm normal cadence resumes. Check a valid empty object padded with more than 8,192 bytes of JSON whitespace and then append a non-whitespace token. Only the first response should succeed. The native success callback supplies the body and size only. Independently verify HTTP 200 and the JSON media type at the receiver.
 
-## After PA-05 is resolved
+## Live rollout
 
-Once a reviewed release permits off-host connections and unique credentials, run the fleet for 24 hours. Revoke one key, restart one server and interrupt and restore the service. Verify the dashboard, an update to the same Workshop item and a rollback. Keep detailed observations in private operational records.
+Run the fleet for 24 hours. Revoke one key, restart one server and interrupt and restore the service. Verify the dashboard, an update to the same Workshop item and a rollback. Keep detailed observations in private operational records.

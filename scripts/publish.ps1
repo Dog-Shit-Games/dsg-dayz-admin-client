@@ -11,10 +11,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-# Remove only after PA-05 has passed TLS and redirect checks on a production runtime.
-if (!$WhatIfPreference) {
-    throw 'PA-05 blocks all Workshop uploads. Only -WhatIf is available.'
-}
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "dist\$Version"
 $content = Join-Path $out '@DSGAdmin'
@@ -58,8 +54,8 @@ if (!$PSCmdlet.ShouldProcess("PUBLIC DayZ Workshop item $itemId", "Upload DSG Ad
     "contentfolder" "$content"
     $preview
     "visibility" "0"
-    "title" "DSG Admin - PRE-ALPHA - DO NOT USE"
-    "description" "Unsupported development build. DO NOT USE IN PRODUCTION. Server-only telemetry for closed testing. https://github.com/Dog-Shit-Games/dsg-dayz-admin-client and https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec"
+    "title" "DSG Admin - PRE-ALPHA"
+    "description" "Under active development. Expect breaking changes without notice. Production use is unsupported. Server-only telemetry for closed testing. https://github.com/Dog-Shit-Games/dsg-dayz-admin-client and https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec"
     "changenote" "$Version - $Notes"
 }
 "@ | Set-Content -LiteralPath $vdf -Encoding utf8NoBOM

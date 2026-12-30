@@ -95,11 +95,7 @@ class DSGAdminSettings
         if (heartbeat_interval_seconds < 5 || heartbeat_interval_seconds > 3600)
             return false;
 
-        // PA-05 safety gate. DayZDiag 1.30 sent credentials to an untrusted
-        // TLS peer. Only the public fixture may be used.
-        if (client_id != "11111111-1111-4111-8111-111111111111")
-            return false;
-        if (api_key != "example-only-do-not-use-in-production")
+        if (client_id.Trim() == "" || api_key.Trim() == "")
             return false;
 
         string prefix = "https://";

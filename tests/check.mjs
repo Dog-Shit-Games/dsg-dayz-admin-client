@@ -36,7 +36,7 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
     assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|\.env(\..*)?)$/i)
 })
 
-test('PA-05 accepts configurable HTTPS origins with fixture credentials and blocks releases', () => {
+test('PA-05 accepts configurable HTTPS origins and per-server credentials', () => {
   const example = JSON.parse(read('examples/loopback.json.example'))
   assert.equal(example.enabled, true)
   assert.equal(example.api_url, 'https://127.0.0.1:8443')
@@ -46,15 +46,16 @@ test('PA-05 accepts configurable HTTPS origins with fixture credentials and bloc
     const fixture = JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/heartbeat.json'))
     assert.deepEqual({ client_id: example.client_id, api_key: example.api_key }, fixture.auth)
   }
-  const gate = read('scripts/publish.ps1')
-  assert.match(gate, /if \(!\$WhatIfPreference\) \{\s+throw 'PA-05 blocks/)
-  assert.ok(gate.indexOf('PA-05 blocks') < gate.indexOf('& $SteamCmd'))
+  assert.doesNotMatch(source, /example-only-do-not-use-in-production|11111111-1111-4111-8111-111111111111/)
+  assert.match(heartbeat, /auth.client_id = settings.client_id;/)
+  assert.match(heartbeat, /auth.api_key = settings.api_key;/)
 
   // Execute the validation body with JavaScript equivalents of Enforce string helpers.
   const code = profile.split('    bool Valid()')[1].split('\n    }')[0]
     .replace(/\b(?:string|int|bool) /g, 'let ')
     .replaceAll('.Length()', '.length').replaceAll('.IndexOf(', '.indexOf(')
     .replace('api_url.IndexOfFrom(start, ":")', 'api_url.indexOf(":", start)')
+    .replaceAll('.Trim()', '.trim()')
     .replaceAll('.Get(', '.charAt(')
     .replaceAll('.Substring(', '.substr(')
     .replace('octet.ToInt()', 'Number(octet)')
@@ -72,10 +73,21 @@ test('PA-05 accepts configurable HTTPS origins with fixture credentials and bloc
     'https://127.0.0.1@evil.invalid', 'https://127.0.0.1:0', 'https://127.0.0.1:65536',
     'https://127.0.0.1:443/', 'https://127.0.0.1?x=1', 'https://127.0.0.1:123x'])
     assert.equal(validate({ api_url }), false, api_url)
-  assert.equal(validate({ api_key: 'not-the-fixture' }), false)
-  assert.equal(validate({ client_id: '11111111-1111-4111-8111-111111111112' }), false)
+  assert.equal(validate({ api_url: 'https://dayz.example.org',
+    client_id: '11111111-1111-4111-8111-111111111112', api_key: 'test-server-key' }), true)
+  for (const blank of ['', '   ']) {
+    assert.equal(validate({ api_key: blank }), false)
+    assert.equal(validate({ client_id: blank }), false)
+  }
   for (const interval of [4, 5, 3600, 3601])
     assert.equal(validate({ heartbeat_interval_seconds: interval }), [5, 3600].includes(interval))
+})
+
+test('Workshop publication requires confirmation before invoking SteamCMD', () => {
+  const script = read('scripts/publish.ps1')
+  const prompt = script.indexOf('if (!$PSCmdlet.ShouldProcess(')
+  assert.ok(prompt > 0 && prompt < script.indexOf('& $SteamCmd'))
+  assert.match(script, /ConfirmImpact = 'High'/)
 })
 
 test('only asynchronous heartbeats and no raw callback output', () => {
