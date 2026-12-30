@@ -125,6 +125,44 @@ test('candidate request contains only the documented status fields', () => {
 
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
+test('validate map and game version before serialization', () => {
+  assert.match(heartbeat, /!ValidLabel\(server\.world_name\) \|\| !ValidLabel\(server\.game_version\)/)
+  const check = heartbeat.split('protected bool ValidLabel(string label)')[1].split('\n    }')[0]
+    .replaceAll('int ', 'let ')
+    .replace('label.Trim()', 'label.trim()')
+    .replace('label.LengthUtf8()', 'Array.from(label).length')
+    .replace('label.Length()', 'bytes.length')
+    .replace('label.Get(i).ToAscii()', 'bytes[i]')
+  const valid = label => runInNewContext('(() => ' + check + '})()', { label, bytes: Buffer.from(label) })
+  for (const label of ['A\tB', 'A\nB', 'A\0B', 'A\x1fB', 'A\x7fB', 'A\x80B', 'A\x9fB', ' ', '界'.repeat(65)])
+    assert.equal(valid(label), false)
+  for (const label of ['chernarusplus', '1.30', 'A\u00a0B', '世界', 'А'.repeat(64)])
+    assert.equal(valid(label), true)
+})
+
+test('a delayed native timeout releases exactly its own pending attempt', () => {
+  assert.match(reporter, /override void OnTimeout\(\)[^}]*owner\.Complete\(this, false\)/)
+  const watchdog = reporter.split('void CheckTimeout()')[1].split('\n    }')[0]
+  const complete = reporter.split('void Complete(DSGPost request, bool success)')[1].split('\n    }')[0]
+    .replace('g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.CheckTimeout);', '')
+  const pending = { owner: {} }
+  const scheduled = []
+  const ctx = { g_Game: {}, m_Settings: {}, m_Pending: pending, request: pending, success: false,
+    Warn: () => {}, Schedule: ok => scheduled.push(ok) }
+  runInNewContext('(() => ' + watchdog + '})()', ctx)
+  assert.equal(ctx.m_Pending, pending)
+  assert.deepEqual(scheduled, [])
+  runInNewContext('(() => ' + complete + '})()', ctx)
+  assert.equal(ctx.m_Pending, null)
+  assert.equal(pending.owner, null)
+  assert.deepEqual(scheduled, [false])
+  const other = { owner: {} }
+  ctx.m_Pending = other
+  runInNewContext('(() => ' + complete + '})()', ctx)
+  assert.equal(ctx.m_Pending, other)
+  assert.deepEqual(scheduled, [false])
+})
+
 test('generate a lowercase UUID v4 once per reporter start', () => {
   assert.equal(reporter.match(/m_InstanceId\s*=(?!=)/g)?.length, 1)
   assert.match(reporter, /if \(m_InstanceId == "" \|\| m_LastSequence >= 2147483647\)\s*\{\s*if \(!BeginRun\(\)\)\s*return;/)

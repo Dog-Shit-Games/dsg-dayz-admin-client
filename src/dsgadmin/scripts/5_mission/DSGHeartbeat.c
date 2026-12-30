@@ -36,6 +36,27 @@ class DSGHeartbeat
     ref DSGHeartbeatServer server = new DSGHeartbeatServer();
     ref DSGHeartbeatStatus status = new DSGHeartbeatStatus();
 
+    // The contract counts code points but rejects C0, DEL and C1 controls.
+    // Only C2 80 through C2 9F are C1 controls in a UTF-8 byte stream.
+    protected bool ValidLabel(string label)
+    {
+        if (label.Trim() == "" || label.LengthUtf8() > 64)
+            return false;
+
+        int previous = 0;
+        for (int i = 0; i < label.Length(); i++)
+        {
+            int octet = label.Get(i).ToAscii() & 255;
+            if (octet < 32 || octet == 127)
+                return false;
+            if (previous == 194 && octet >= 128 && octet <= 159)
+                return false;
+
+            previous = octet;
+        }
+        return true;
+    }
+
     bool Encode(DSGAdminSettings settings, string instanceId, int sequenceNumber, out string json)
     {
         auth.client_id = settings.client_id;
@@ -57,9 +78,7 @@ class DSGHeartbeat
 
         if (server.max_players < 1 || server.max_players > 10000 || status.player_count > server.max_players || status.uptime_seconds < 0)
             return false;
-        if (server.world_name.Trim() == "" || server.world_name.LengthUtf8() > 64)
-            return false;
-        if (server.game_version.Trim() == "" || server.game_version.LengthUtf8() > 64)
+        if (!ValidLabel(server.world_name) || !ValidLabel(server.game_version))
             return false;
 
         string error;
