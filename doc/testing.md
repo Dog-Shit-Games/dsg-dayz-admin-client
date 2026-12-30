@@ -1,0 +1,31 @@
+# Test before deployment
+
+## Fast checks
+
+Run `node --test tests/check.mjs` with Node.js 22 or newer and Git. Optionally set `$env:DSG_SPEC_DIR = '../dsg-dayz-admin-spec'` in PowerShell to compare the fields with the shared fixture. Standard GitHub-hosted runners perform static checks and simulate seven days of retry arithmetic. They do not compile Enforce Script, exercise the game or use signing credentials.
+
+## Local receiver
+
+**PA-05 remains open.** On Windows, DayZDiag 1.30 accepted an untrusted certificate and a hostname mismatch. It also treated a 204 response as a failure. Tests on a production dedicated server are still required. Use a disposable TLS certificate with a 127.0.0.1 IP subject alternative name. Do not change system trust settings to accommodate a failing test.
+
+From the public spec checkout, run the following command with paths to your disposable certificate and private key. Keep the key outside both repositories.
+
+```powershell
+go run ./cmd/mock -listen 127.0.0.1:8443 -cert C:\test\chain.pem -key C:\test\key.pem
+```
+
+Use the [loopback example](../examples/loopback.json.example). The mod initiates connections only to the literal loopback address. Never point the mock at production data.
+
+## Dedicated server checks
+
+Use an isolated test server with the packed PBO and no file patching. Record build, OS, map, player count and server version. Keep endpoints, credentials, logs and fleet details private.
+
+1. Check first boot and restart. An empty profile should create an inactive file once. Confirm a modified profile survives a restart. Try disabled, truncated, oversized and invalid profiles and a non-HTTPS origin. Verify zero outbound calls and normal game startup, joins and shutdown.
+2. Start the [spec mock over HTTPS](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/blob/main/doc/testing.md) using the loopback address. Use only the public disposable fixture pair. Verify a direct JSON POST, HTTP 200 with `{}`, the eight telemetry fields, no player identifiers and the configured interval at two different settings. Compare observed calls against [PRIVACY.md](../PRIVACY.md). Switch receivers via config alone.
+3. Reject untrusted certificates and mismatched hostnames. Use separate local test ports to exercise 301, 302, 307 and 308 responses to a different origin and to cleartext HTTP. Check that no credentials arrive there or appear in logs, including debug mode. Keep the mod restricted until every check passes on the target server. Use only direct endpoints. The mod cannot override native redirect policy.
+4. Have the receiver simulate 401, 429, 503, slow responses and dropped connections. Confirm at most one pending call, no backlog, decreasing request frequency and a single fresh sample after recovery. A native timeout triggers backoff. If the engine loses a callback entirely, the mod suspends new requests until it completes or the mission restarts.
+5. Compare frame times, server FPS, memory, log growth and join/leave behavior with telemetry off, working and disconnected under the same load. During a sustained outage, delays double to five minutes or the configured interval if longer, plus up to 10% jitter. Warnings are limited to once per hour. Check clean shutdown while a request is pending.
+
+## After PA-05 is resolved
+
+Once a reviewed release permits off-host connections and unique credentials, run the fleet for 24 hours. Revoke one key, restart one server and interrupt and restore the service. Verify the dashboard, an update to the same Workshop item and a rollback. Keep detailed observations in private operational records.

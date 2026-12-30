@@ -1,0 +1,11 @@
+/build/
+/dist/
+*.biprivatekey
+*.privatebikey
+*.bikey
+*.bisign
+*.pbo
+*.vdf
+config.json
+.env
+.env.*

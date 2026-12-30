@@ -1,0 +1,8 @@
+{
+  "enabled": false,
+  "api_url": "",
+  "client_id": "",
+  "api_key": "",
+  "heartbeat_interval_seconds": 15,
+  "debug": false
+}
