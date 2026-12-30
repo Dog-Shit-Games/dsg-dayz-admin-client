@@ -17,28 +17,28 @@ Create a key pair with DSUtils. Use a lowercase key name. Store release keys out
 ```powershell
 $env:DSG_SIGNING_KEY = 'C:\signing\dsgadmin.biprivatekey'
 $env:DSG_PUBLIC_KEY = 'C:\signing\dsgadmin.bikey'
-.\scripts\release.ps1 -Version 0.1.0 -Trial
+.\scripts\release.ps1 -Version 0.2.0 -Trial
 ```
 
 Set `-Tools` if the DayZ Tools `Bin` directory is outside the default Steam library. For development, supply a disposable pair and add `-Trial` to build from a working tree under `build/`. The publishing script only accepts tagged builds from `dist/`.
 
-For a release, update `mod_version` in `DSGHeartbeat.c` and commit the change on `main`. Remove `-Trial` and run from a clean checkout of the exact source commit. The script verifies the version and runs checks. It stages only approved code, invokes FileBank, compares the archive listing, checks for secrets, signs the PBO and requires explicit success from DSCheckSignatures. Review `dist/<version>/@DSGAdmin`, `SHA256SUMS` and `commit.txt`. The secret scan is heuristic. Inspect all six distributed files manually. Archive the entire version folder for rollback. Smoke-test a copy so DayZ cannot modify the retained build.
+For a release, update `DSGHeartbeatAgent.version` in `DSGHeartbeat.c` and confirm the matching receiver supports that contract. Remove `-Trial` and run from a clean checkout of the exact source commit. The script verifies the version and runs checks. It stages only approved code, invokes FileBank, compares the archive listing, checks for secrets, signs the PBO and requires explicit success from DSCheckSignatures. Review `dist/<version>/@DSGAdmin`, `SHA256SUMS` and `commit.txt`. The secret scan is heuristic. Inspect all six distributed files manually. Archive the entire version folder for rollback. Smoke-test a copy so DayZ cannot modify the retained build.
 
 ## Publish one item
 
 Use a Steam account with publishing rights. Complete Steam Guard and Workshop agreements directly with Steam. Do not put passwords in scripts or shell arguments.
 
-Tag the packaged commit with `git tag -a v0.1.0 -m "DSG Admin 0.1.0"` and push the tag with `git push origin v0.1.0`. Substitute the actual version in every command.
+Tag the packaged commit with `git tag -a v0.2.0 -m "DSG Admin 0.2.0"` and push the tag with `git push origin v0.2.0`. Substitute the actual version in every command.
 
 Use `-WhatIf` first to check the tag, package hashes, mode and target. Remove that switch only when authorized to publish publicly. The script also prompts before uploading. Validate the [SteamCMD Workshop procedure](https://partner.steamgames.com/doc/features/workshop/implementation) with the installed tools.
 
 ```powershell
 # Once only, after confirming this account has no existing item
-.\scripts\publish.ps1 -CreateItem -Version 0.1.0 -SteamUser YourAccount -PreviewFile C:\release\preview.png -Notes 'First closed test build' -WhatIf
+.\scripts\publish.ps1 -CreateItem -Version 0.2.0 -SteamUser YourAccount -PreviewFile C:\release\preview.png -Notes 'First closed test build' -WhatIf
 
 # Subsequent releases
 $id = (Get-Content -Raw dist\workshop-id.txt).Trim()
-.\scripts\publish.ps1 -WorkshopId $id -Version 0.1.1 -SteamUser YourAccount -Notes 'Updated telemetry' -WhatIf
+.\scripts\publish.ps1 -WorkshopId $id -Version 0.2.1 -SteamUser YourAccount -Notes 'Updated telemetry' -WhatIf
 ```
 
 The first upload uses a reviewed public preview under 1 MiB. The script records the assigned ID in `dist/workshop-id.txt` and keeps `dist/first-workshop.vdf` to prevent accidental duplicate creation. Back up both files with the version folders. If the result is uncertain, inspect Steam and its Workshop logs before retrying. Recover an existing item ID into the ID file instead of creating another item.

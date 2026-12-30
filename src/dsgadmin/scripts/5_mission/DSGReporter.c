@@ -3,10 +3,39 @@ class DSGPost : RestCallback
     // Weak reference. A callback arriving after shutdown has no work to do.
     DSGReporter owner;
 
+    // The request limit does not apply to JSON whitespace in a response.
+    // Keep temporary strings small and stop at the first invalid token.
+    protected bool IsAcknowledgment(string body)
+    {
+        if (body == "{}")
+            return true;
+
+        string tokens = "";
+        int offset = 0;
+        int length = body.Length();
+        while (offset < length)
+        {
+            int count = length - offset;
+            if (count > 1024)
+                count = 1024;
+
+            string part = body.Substring(offset, count);
+            offset += count;
+            part.Replace(" ", "");
+            part.Replace("\t", "");
+            part.Replace("\r", "");
+            part.Replace("\n", "");
+            tokens += part;
+            if (tokens != "" && tokens != "{" && tokens != "{}")
+                return false;
+        }
+        return tokens == "{}";
+    }
+
     override void OnSuccess(string data, int dataSize)
     {
         if (owner)
-            owner.Complete(this, true);
+            owner.Complete(this, IsAcknowledgment(data));
     }
 
     override void OnError(int errorCode)
@@ -28,6 +57,42 @@ class DSGReporter : Managed
     protected ref DSGBackoff m_Backoff = new DSGBackoff();
     protected ref DSGPost m_Pending;
     protected float m_NextLog = 0;
+    protected string m_InstanceId;
+    protected int m_LastSequence = 0;
+
+    // Local correlation only. The ID is public and never used for authorization.
+    protected string NewInstanceId()
+    {
+        string hex = "0123456789abcdef";
+        string id = "";
+        for (int i = 0; i < 32; i++)
+        {
+            if (i == 8 || i == 12 || i == 16 || i == 20)
+                id += "-";
+
+            if (i == 12)
+                id += "4";
+            else if (i == 16)
+                id += hex.Get(Math.RandomInt(8, 12));
+            else
+                id += hex.Get(Math.RandomInt(0, 16));
+        }
+        return id;
+    }
+
+    protected bool BeginRun()
+    {
+        string nextId = NewInstanceId();
+        if (nextId == m_Settings.client_id || nextId == m_InstanceId)
+        {
+            Warn("[DSGAdmin] Cannot start a distinct run. Retrying later.");
+            Schedule(false);
+            return false;
+        }
+        m_InstanceId = nextId;
+        m_LastSequence = 0;
+        return true;
+    }
 
     void Start()
     {
@@ -55,9 +120,16 @@ class DSGReporter : Managed
         if (!m_Settings || m_Pending || !g_Game)
             return;
 
+        // Start a new run before any addition could overflow a signed integer.
+        if (m_InstanceId == "" || m_LastSequence >= 2147483647)
+        {
+            if (!BeginRun())
+                return;
+        }
+
         string body;
         DSGHeartbeat sample = new DSGHeartbeat();
-        if (!sample.Encode(m_Settings, body))
+        if (!sample.Encode(m_Settings, m_InstanceId, m_LastSequence + 1, body))
         {
             Schedule(false);
             return;
@@ -84,6 +156,8 @@ class DSGReporter : Managed
         m_Pending = request;
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.CheckTimeout, 30000, false);
         context.SetHeader("application/json");
+        // Consume the sequence exactly once, including synchronous errors.
+        m_LastSequence++;
         int state = context.POST(request, "heartbeat", body);
         if (state >= ERestResultState.EREST_ERROR || state < 0)
             Complete(request, false);

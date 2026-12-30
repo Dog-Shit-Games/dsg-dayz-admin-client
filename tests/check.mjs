@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const read = path => readFileSync(path, 'utf8')
+const read = path => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
 const root = 'src/dsgadmin'
 const mission = root + '/scripts/5_mission/'
 const profile = read(mission + 'DSGProfile.c')
@@ -83,20 +83,135 @@ test('only asynchronous heartbeats and no raw callback output', () => {
   assert.doesNotMatch(heartbeat, /GetIdentity|GetPlainId|GetId|GetPosition|GetSteam/)
 })
 
-test('candidate fields match the optional sibling spec fixture', () => {
-  const expected = ['auth', 'server_name', 'map', 'game_version', 'mod_version', 'player_count',
-    'max_players', 'uptime_seconds', 'heartbeat_interval_seconds']
-  const fields = Array.from(heartbeat.split('class DSGHeartbeat')[1].matchAll(/^    (?:ref DSGAuth|string|int) (\w+)/gm), m => m[1])
+test('candidate request contains only the documented status fields', () => {
+  const fields = name => {
+    const body = heartbeat.split('class ' + name + '\n{')[1].split('\n}')[0]
+    return Array.from(body.matchAll(/^    (?:ref )?[\w<>]+ (\w+)\s*[;=]/gm),
+      m => m[1] === 'world_name' ? 'map' : m[1]).sort()
+  }
+  const shape = {
+    DSGHeartbeat: ['agent', 'auth', 'capabilities', 'instance_id', 'sequence_number', 'server', 'status'],
+    DSGAuth: ['api_key', 'client_id'],
+    DSGHeartbeatAgent: ['name', 'version'],
+    DSGHeartbeatServer: ['game_version', 'map', 'max_players', 'name'],
+    DSGHeartbeatStatus: ['heartbeat_interval_seconds', 'player_count', 'uptime_seconds']
+  }
+  for (const [name, expected] of Object.entries(shape))
+    assert.deepEqual(fields(name), expected, name)
   assert.ok(heartbeat.includes('json.Replace("\\"world_name\\":", "\\"map\\":")'))
-  assert.deepEqual(fields.map(name => name === 'world_name' ? 'map' : name), expected)
+  assert.match(heartbeat, /capabilities = \{"reports_status"\};/)
+  assert.match(heartbeat, /string name = "dsg-dayz-admin-client";/)
+  assert.match(heartbeat, /string version = "0\.2\.0";/)
+  assert.match(heartbeat, /status\.heartbeat_interval_seconds = settings\.heartbeat_interval_seconds;/)
+  assert.doesNotMatch(heartbeat, /\b(?:extensions|server_name|mod_version)\b/)
+  const success = reporter.split('override void OnSuccess')[1].split('override void OnError')[0]
+  assert.match(success, /owner\.Complete\(this, IsAcknowledgment\(data\)\);/)
+  assert.doesNotMatch(success, /Print|JsonFileLoader/)
   assert.doesNotMatch(profile, /bool debug\b/)
   assert.ok(profile.includes('json.Replace("\\"debugLog\\"", "\\"debug\\"")'))
   if (process.env.DSG_SPEC_DIR) {
     const fixture = JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/heartbeat.json'))
-    assert.deepEqual(Object.keys(fixture).sort(), expected.sort())
-    assert.deepEqual(Object.keys(fixture.auth).sort(), ['api_key', 'client_id'])
-    assert.equal(fixture.heartbeat_interval_seconds, 15)
+    assert.deepEqual(Object.keys(fixture).sort(), shape.DSGHeartbeat)
+    assert.deepEqual(Object.keys(fixture.auth).sort(), shape.DSGAuth)
+    assert.deepEqual(Object.keys(fixture.server).sort(), shape.DSGHeartbeatServer)
+    assert.deepEqual(Object.keys(fixture.status).sort(), shape.DSGHeartbeatStatus)
+    assert.deepEqual(fixture.agent, { name: 'dsg-dayz-admin-client', version: '0.2.0' })
+    assert.deepEqual(fixture.capabilities, ['reports_status'])
+    assert.equal(fixture.status.heartbeat_interval_seconds, 15)
+    assert.equal(fixture.sequence_number, 1)
+    assert.match(fixture.instance_id, uuidV4)
+    assert.notEqual(fixture.instance_id, fixture.auth.client_id)
   }
+})
+
+const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+
+test('only an empty JSON object acknowledges a heartbeat', () => {
+  const check = reporter.split('protected bool IsAcknowledgment(string body)')[1].split('\n    }')[0]
+    .replace(/\b(?:int|string) /g, 'let ')
+    .replace('body.Length()', 'body.length')
+    .replace('body.Substring(offset, count)', 'body.slice(offset, offset + count)')
+    .replaceAll('part.Replace(', 'part = part.replaceAll(')
+  const accepted = body => runInNewContext('(() => ' + check + '})()', { body })
+  for (const body of ['{}', ' \t{\r\n }\n', '{ }', '{}'.padEnd(8193),
+    ' '.repeat(1023) + '{}' + '\t'.repeat(9000), '{' + '\r\n'.repeat(8192) + '}'])
+    assert.equal(accepted(body), true)
+  for (const body of ['', ' ', 'null', '[]', '{}{}', '<html>', '{"action":1}', '{\v}', '{}\0', '{}'.padEnd(8193) + 'x', '{'.padEnd(8193) + '1}'])
+    assert.equal(accepted(body), false)
+})
+
+test('validate map and game version before serialization', () => {
+  assert.match(heartbeat, /!ValidLabel\(server\.world_name\) \|\| !ValidLabel\(server\.game_version\)/)
+  const check = heartbeat.split('protected bool ValidLabel(string label)')[1].split('\n    }')[0]
+    .replace(/\b(?:int|string|bool) /g, 'let ')
+    .replace('label.LengthUtf8()', 'symbols.length')
+    .replace('label.SubstringUtf8(i, 1)', 'symbols[i]')
+    .replaceAll('symbol.Length()', 'symbol.length')
+    .replace(/symbol\.Get\((\d)\)\.ToAscii\(\)/g, 'symbol[$1]')
+  const valid = label => runInNewContext('(() => ' + check + '})()', { symbols: Array.from(label, c => Buffer.from(c)) })
+  for (const label of ['A\tB', 'A\nB', 'A\0B', 'A\x1fB', 'A\x7fB', 'A\x80B', 'A\x9fB', ' ', '\uFEFF \u00a0', '\u2007\u3000', '界'.repeat(65)])
+    assert.equal(valid(label), false)
+  for (const label of ['chernarusplus', '1.30', 'A\u00a0B', '世界', 'А'.repeat(64), '🌍'.repeat(64)])
+    assert.equal(valid(label), true)
+})
+
+test('a delayed native timeout releases exactly its own pending attempt', () => {
+  assert.match(reporter, /override void OnTimeout\(\)[^}]*owner\.Complete\(this, false\)/)
+  const watchdog = reporter.split('void CheckTimeout()')[1].split('\n    }')[0]
+  const complete = reporter.split('void Complete(DSGPost request, bool success)')[1].split('\n    }')[0]
+    .replace('g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.CheckTimeout);', '')
+  const pending = { owner: {} }
+  const scheduled = []
+  const ctx = { g_Game: {}, m_Settings: {}, m_Pending: pending, request: pending, success: false,
+    Warn: () => {}, Schedule: ok => scheduled.push(ok) }
+  runInNewContext('(() => ' + watchdog + '})()', ctx)
+  assert.equal(ctx.m_Pending, pending)
+  assert.deepEqual(scheduled, [])
+  runInNewContext('(() => ' + complete + '})()', ctx)
+  assert.equal(ctx.m_Pending, null)
+  assert.equal(pending.owner, null)
+  assert.deepEqual(scheduled, [false])
+  const other = { owner: {} }
+  ctx.m_Pending = other
+  runInNewContext('(() => ' + complete + '})()', ctx)
+  assert.equal(ctx.m_Pending, other)
+  assert.deepEqual(scheduled, [false])
+})
+
+test('generate a lowercase UUID v4 once per reporter start', () => {
+  assert.equal(reporter.match(/m_InstanceId\s*=(?!=)/g)?.length, 1)
+  assert.match(reporter, /if \(m_InstanceId == "" \|\| m_LastSequence >= 2147483647\)\s*\{\s*if \(!BeginRun\(\)\)\s*return;/)
+  assert.match(heartbeat, /server.name = "DayZ Server";/)
+  assert.doesNotMatch(heartbeat, /server\.name\s*=.*client_id/)
+  assert.match(heartbeat, /instance_id = instanceId;/)
+  const generation = reporter.split('protected string NewInstanceId()')[1].split('\n    }')[0]
+    .replace(/\b(?:string|int) /g, 'let ')
+    .replaceAll('hex.Get(', 'hex.charAt(')
+  // Cover both ends of DayZ RandomInt's half-open ranges deterministically.
+  for (const RandomInt of [(min, max) => min, (min, max) => max - 1]) {
+    const id = runInNewContext('(() => ' + generation + '})()', { Math: { RandomInt } })
+    assert.match(id, uuidV4)
+  }
+})
+
+test('consume a sequence once per attempted POST, including failed calls', () => {
+  const begin = reporter.split('protected bool BeginRun()')[1].split('\n    }')[0]
+    .replace('string nextId', 'let nextId')
+  const prior = '22222222-2222-4222-8222-222222222222'
+  const client_id = '11111111-1111-4111-8111-111111111111'
+  const fresh = '33333333-3333-4333-8333-333333333333'
+  for (const next of [prior, client_id, fresh]) {
+    const ctx = { m_LastSequence: 2147483647, m_InstanceId: prior, m_Settings: { client_id },
+      NewInstanceId: () => next, Warn: () => {}, Schedule: success => assert.equal(success, false) }
+    assert.equal(runInNewContext('(() => ' + begin + '})()', ctx), next === fresh)
+    assert.equal(ctx.m_LastSequence, next === fresh ? 0 : 2147483647)
+    assert.equal(ctx.m_InstanceId, next === fresh ? fresh : prior)
+  }
+  assert.match(reporter, /sample\.Encode\(m_Settings, m_InstanceId, m_LastSequence \+ 1, body\)/)
+  assert.match(heartbeat, /sequence_number = sequenceNumber;/)
+  assert.equal(reporter.match(/m_LastSequence\+\+/g)?.length, 1)
+  assert.match(reporter, /m_LastSequence\+\+;\s+int state = context\.POST\(/)
+  assert.doesNotMatch(reporter.slice(reporter.indexOf('void Complete(')), /m_LastSequence/)
 })
 
 test('exercise the actual retry arithmetic over seven days and recovery', () => {
