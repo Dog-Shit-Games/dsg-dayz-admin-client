@@ -92,7 +92,7 @@ try {
         $path = Join-Path $content $extra
         Set-Content -LiteralPath $path -Value 'unlisted'
         Assert-Rejected 'additional file' { Confirm-Fixture }
-        Remove-Item -LiteralPath $path
+        Remove-Item -LiteralPath $path -Force
     }
     $extraDir = Join-Path $content 'unused'
     $null = New-Item -ItemType Directory -Path $extraDir

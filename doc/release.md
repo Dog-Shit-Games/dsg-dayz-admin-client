@@ -45,15 +45,15 @@ Use a Steam account with publishing rights. Complete Steam Guard and Workshop ag
 
 Tag the packaged commit with `git tag -a v0.2.0 -m "DSG Admin 0.2.0"` and push the tag with `git push origin v0.2.0`. Substitute the actual version in every command.
 
-Use `-WhatIf` first to check the tag, package hashes, mode and target. Pass `-ManifestSHA256 $trustedDigest` to pin the previously reviewed manifest. The publisher rechecks both the tag commit and the preflight digest after confirmation. Remove that switch only when authorized to publish publicly. The script also prompts before uploading. Validate the [SteamCMD Workshop procedure](https://partner.steamgames.com/doc/features/workshop/implementation) with the installed tools.
+Use `-WhatIf` first to check the tag, package hashes, mode and target. Pass `-ManifestSHA256 $trustedDigest` to pin the previously reviewed manifest. The publisher rechecks both the tag commit and the preflight digest after confirmation. After explicit authorization to publish publicly, remove only `-WhatIf` and keep `-ManifestSHA256 $trustedDigest`. Use the digest for the exact version being published. The script also prompts before uploading. Validate the [SteamCMD Workshop procedure](https://partner.steamgames.com/doc/features/workshop/implementation) with the installed tools.
 
 ```powershell
 # Once only, after confirming this account has no existing item
-.\scripts\publish.ps1 -CreateItem -Version 0.2.0 -SteamUser YourAccount -PreviewFile C:\release\preview.png -Notes 'First closed test build' -WhatIf
+.\scripts\publish.ps1 -CreateItem -Version 0.2.0 -SteamUser YourAccount -PreviewFile C:\release\preview.png -Notes 'First closed test build' -ManifestSHA256 $trustedDigest -WhatIf
 
 # Subsequent releases
 $id = (Get-Content -Raw dist\workshop-id.txt).Trim()
-.\scripts\publish.ps1 -WorkshopId $id -Version 0.2.1 -SteamUser YourAccount -Notes 'Updated telemetry' -WhatIf
+.\scripts\publish.ps1 -WorkshopId $id -Version 0.2.1 -SteamUser YourAccount -Notes 'Updated telemetry' -ManifestSHA256 $trustedDigest -WhatIf
 ```
 
 The first upload uses a reviewed public preview under 1 MiB. The script records the assigned ID in `dist/workshop-id.txt` and keeps `dist/first-workshop.vdf` to prevent accidental duplicate creation. Back up both files with the version folders. If the result is uncertain, inspect Steam and its Workshop logs before retrying. Recover an existing item ID into the ID file instead of creating another item.
