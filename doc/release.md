@@ -53,7 +53,7 @@ Use `-WhatIf` first to check the tag, package hashes, mode and target. Pass `-Ma
 
 # Subsequent releases
 $id = (Get-Content -Raw dist\workshop-id.txt).Trim()
-.\scripts\publish.ps1 -WorkshopId $id -Version 0.2.1 -SteamUser YourAccount -Notes 'Updated telemetry' -ManifestSHA256 $trustedDigest -WhatIf
+.\scripts\publish.ps1 -WorkshopId $id -Version 0.2.2 -SteamUser YourAccount -Notes 'Updated telemetry' -ManifestSHA256 $trustedDigest -WhatIf
 ```
 
 The first upload uses a reviewed public preview under 1 MiB. The script records the assigned ID in `dist/workshop-id.txt` and keeps `dist/first-workshop.vdf` to prevent accidental duplicate creation. Back up both files with the version folders. If the result is uncertain, inspect Steam and its Workshop logs before retrying. Recover an existing item ID into the ID file instead of creating another item.
