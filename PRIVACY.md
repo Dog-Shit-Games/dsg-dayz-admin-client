@@ -6,7 +6,7 @@ This server-only mod sends one type of message. It initiates requests only at th
 
 ## What leaves the host
 
-After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/99a609a7492fea557654b00c55eb7e0429aacde8) is `0.2.0-pre.4`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
+After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/6d8cbbfab046b98666a58b97d209477b33ad05bf) is `0.2.0-pre.5`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
 
 The receiver sees the following additional fields.
 
@@ -15,10 +15,10 @@ The receiver sees the following additional fields.
 | `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID distinct from the registration ID. |
 | `sequence_number` | An integer starting at 1, consumed by every attempted POST, including failures. The receiver may see gaps. |
 | `capabilities` | Always `reports_status`. Adds `reports_performance` only alongside a server FPS reading and `reports_inventory` only alongside a list or reference. A final attempt adds only `reports_shutdown` to `reports_status`. |
-| `agent` | The name `dsg-dayz-admin-client` and version `0.2.3`. |
+| `agent` | The name `dsg-dayz-admin-client` and version `0.2.4`. |
 | `server` | The display label `DayZ Server`, the game version, map and player capacity. |
 | `status` | Process uptime in seconds, aggregate player count and configured heartbeat interval in seconds. |
-| `extensions.performance.server_fps` | Optional current dedicated server frame rate in whole frames per second, from 0 through 1000. This can reveal server load. Limit access to the receiving operator. |
+| `extensions.performance.server_fps` | Optional current dedicated server frame rate in whole frames per second, from 0 through 2147483647. This can reveal server load. Limit access to the receiving operator. |
 | `extensions.inventory` | Optional run-local `revision` and, on full reports, `mods` with up to 32 distinct eligible mod names. Names and changes can reveal private deployments. Restrict access to the receiving operator. |
 | `extensions.shutdown.mission_finish` | Optional boolean `true` only when the server runs its mission finish callback. This can reveal maintenance timing. |
 

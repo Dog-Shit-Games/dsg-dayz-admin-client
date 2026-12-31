@@ -7,7 +7,7 @@ class DSGAuth
 class DSGHeartbeatAgent
 {
     string name = "dsg-dayz-admin-client";
-    string version = "0.2.3";
+    string version = "0.2.4";
 }
 
 class DSGHeartbeatServer
@@ -25,7 +25,7 @@ class DSGHeartbeatStatus
     int heartbeat_interval_seconds;
 }
 
-// dsg-dayz-admin-spec 0.2.0-pre.4. Serialize only this allowlist.
+// dsg-dayz-admin-spec 0.2.0-pre.5. Serialize only this allowlist.
 class DSGHeartbeat
 {
     ref DSGAuth auth = new DSGAuth();

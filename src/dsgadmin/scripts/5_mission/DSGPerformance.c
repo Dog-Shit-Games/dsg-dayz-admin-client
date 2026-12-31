@@ -25,8 +25,9 @@ class DSGPerformance
 
     static string Include(string baseline, float fps)
     {
-        // Positive range test excludes NaN too. Check before rounding.
-        if (!(fps >= 0 && fps <= 1000))
+        // Float32 rounds INT_MAX up to 2^31. Use that exact, exclusive
+        // boundary before converting to int. This also rejects NaN.
+        if (!(fps >= 0 && fps < 2147483648.0))
             return baseline;
 
         int whole = Math.Floor(fps);
