@@ -61,6 +61,9 @@ class DSGReporter : Managed
     protected int m_LastSequence = 0;
     protected bool m_PerformanceEnabled;
     protected ref DSGInventory m_Inventory;
+    protected bool m_ShutdownEnabled;
+    // One stateless callback survives the reporter. It never has an owner.
+    protected static ref DSGPost s_FinishCallback;
 
     // Local correlation only. The ID is public and never used for authorization.
     protected string NewInstanceId()
@@ -103,6 +106,7 @@ class DSGReporter : Managed
             return;
 
         m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
+        m_ShutdownEnabled = DSGGrant.Read(m_Settings, "shutdown") != "";
         m_Inventory = new DSGInventory();
         if (!m_Inventory.Configure(m_Settings))
             m_Inventory = null;
@@ -113,13 +117,54 @@ class DSGReporter : Managed
 
     void Stop()
     {
-        g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.Send);
-        g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.CheckTimeout);
+        ScriptCallQueue queue;
+        if (g_Game)
+            queue = g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM);
+        if (queue)
+        {
+            queue.Remove(this.Send);
+            queue.Remove(this.CheckTimeout);
+            if (m_ShutdownEnabled && m_Settings && !m_Pending)
+            {
+                m_ShutdownEnabled = false;
+                TryMissionFinish();
+            }
+        }
         if (m_Pending)
             m_Pending.owner = null;
         m_Pending = null;
         m_Settings = null;
         m_Inventory = null;
+    }
+
+    protected void TryMissionFinish()
+    {
+        // Never start or roll over a run, initialize REST or schedule a retry.
+        if (m_InstanceId == "" || m_LastSequence < 1 || m_LastSequence >= 2147483647)
+            return;
+        if (!g_Game || !g_Game.GetMission() || !g_Game.GetWorld())
+            return;
+        if (DSGGrant.Read(m_Settings, "shutdown") == "")
+            return;
+        RestApi api = GetRestApi();
+        if (!api)
+            return;
+        RestContext context = api.GetRestContext(m_Settings.api_url + "/api/v1/");
+        if (!context)
+            return;
+
+        // Sample only baseline status during teardown. A missing or oversized
+        // indication must not turn into an extra baseline-only request.
+        string body;
+        DSGHeartbeat sample = new DSGHeartbeat();
+        if (!sample.Encode(m_Settings, m_InstanceId, m_LastSequence + 1, body))
+            return;
+        string finalBody = DSGExtensions.Add(body, "shutdown", "{\"mission_finish\":true}");
+        if (finalBody == body)
+            return;
+        if (!s_FinishCallback)
+            s_FinishCallback = new DSGPost();
+        Submit(context, s_FinishCallback, finalBody);
     }
 
     void Send()
@@ -177,12 +222,17 @@ class DSGReporter : Managed
         request.owner = this;
         m_Pending = request;
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.CheckTimeout, 30000, false);
+        int state = Submit(context, request, body);
+        if (state >= ERestResultState.EREST_ERROR || state < 0)
+            Complete(request, false);
+    }
+
+    protected int Submit(RestContext context, DSGPost request, string body)
+    {
         context.SetHeader("application/json");
         // Consume the sequence exactly once, including synchronous errors.
         m_LastSequence++;
-        int state = context.POST(request, "heartbeat", body);
-        if (state >= ERestResultState.EREST_ERROR || state < 0)
-            Complete(request, false);
+        return context.POST(request, "heartbeat", body);
     }
 
     void CheckTimeout()

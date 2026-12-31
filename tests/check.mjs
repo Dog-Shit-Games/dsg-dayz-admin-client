@@ -40,7 +40,7 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
   assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https?:\/\/[a-z0-9]/i)
   const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')
   for (const path of paths)
-    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|performance\.txt|inventory\.txt|\.env(\..*)?)$/i)
+    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|performance\.txt|inventory\.txt|shutdown\.txt|\.env(\..*)?)$/i)
 })
 
 test('PA-05 accepts HTTP and HTTPS origins and per-server credentials', () => {
@@ -388,6 +388,127 @@ test('independent FPS and inventory grants combine, withdraw and respect the sha
   assert.equal(ctx.body, withFPS)
 })
 
+const shutdownGrant = read('examples/shutdown.txt.example').trimEnd()
+
+// Exercise Stop, the final preflight and Submit together. Stubs intentionally
+// lack REST creation, scheduling, cancellation, FPS and inventory APIs.
+function finishHarness(options = {}) {
+  const fixture = process.env.DSG_SPEC_DIR
+    ? JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/shutdown.json'))
+    : { instance_id: 'run', sequence_number: 5, capabilities: ['reports_status', 'reports_shutdown'],
+        extensions: { shutdown: { mission_finish: true } } }
+  const { extensions, ...baseline } = fixture
+  baseline.capabilities = ['reports_status']
+  const requests = []
+  const removed = []
+  const settings = JSON.parse(read('examples/loopback.json.example'))
+  const queue = { Remove: item => removed.push(item) }
+  const context = {
+    SetHeader: value => assert.equal(value, 'application/json'),
+    POST: (callback, path, body) => {
+      assert.equal(path, 'heartbeat')
+      requests.push({ callback, body: JSON.parse(body) })
+      return options.result ?? 1
+    }
+  }
+  const api = { GetRestContext: origin => {
+    assert.equal(origin, settings.api_url + '/api/v1/')
+    return options.noContext ? null : context
+  } }
+  const ctx = {
+    g_Game: options.noGame ? null : {
+      GetCallQueue: () => options.noQueue ? null : queue,
+      GetMission: () => !options.noMission, GetWorld: () => !options.noWorld
+    },
+    GetRestApi: () => options.noApi ? null : api,
+    m_InstanceId: fixture.instance_id, m_LastSequence: 4, m_Settings: settings, m_Pending: null,
+    m_PerformanceEnabled: false, m_Inventory: null, m_ShutdownEnabled: true, s_FinishCallback: null,
+    Send: 'periodic', CheckTimeout: 'watchdog', CALL_CATEGORY_SYSTEM: 0,
+    DSGGrant: { Read: (_, feature) => grant(feature, options.file === undefined ? shutdownGrant : options.file) },
+    DSGExtensions, DSGPost: class { owner = null },
+    DSGHeartbeat: class {
+      Encode(config, id, sequence, write) {
+        assert.equal(config, settings)
+        assert.equal(id, fixture.instance_id)
+        write(options.body ?? JSON.stringify({ ...baseline, sequence_number: sequence }))
+        return !options.invalid
+      }
+    }
+  }
+  const stop = method(reporter, 'void Stop()').replace('ScriptCallQueue queue', 'let queue')
+  const finish = method(reporter, 'protected void TryMissionFinish()')
+    .replace(/\b(RestApi|RestContext|DSGHeartbeat) /g, 'let ')
+    .replace('m_LastSequence + 1, body)', 'm_LastSequence + 1, data => { body = data })')
+  const submit = method(reporter, 'protected int Submit(RestContext context, DSGPost request, string body)')
+  const run = () => runInNewContext(
+    'function Submit(context, request, body) ' + submit +
+    '\nfunction TryMissionFinish() ' + finish + '\n;(() => ' + stop + ')()', ctx)
+  return { ctx, run, requests, removed, fixture }
+}
+
+test('only independent shutdown consent can add a final fresh attempt', () => {
+  assert.match(reporter, /void Start\(\)[^}]*m_ShutdownEnabled = DSGGrant.Read\(m_Settings, "shutdown"\) != "";/)
+  assert.match(reporter, /override void OnMissionFinish\(\)[^}]*m_DSGReporter\.Stop\(\);[^}]*super\.OnMissionFinish\(\);/)
+  assert.equal(source.match(/TryMissionFinish\(\);/g)?.length, 1)
+  for (let flags = 0; flags < 8; flags++) {
+    const { ctx, run, requests, removed, fixture } = finishHarness()
+    ctx.m_ShutdownEnabled = !!(flags & 1)
+    ctx.m_PerformanceEnabled = !!(flags & 2)
+    ctx.m_Inventory = flags & 4 ? makeInventory() : null
+    run()
+    assert.deepEqual(removed, ['periodic', 'watchdog'])
+    assert.equal(requests.length, flags & 1)
+    assert.equal(ctx.m_LastSequence, 4 + (flags & 1))
+    if (requests.length) assert.deepEqual(requests[0].body, fixture)
+    assert.equal(ctx.m_Settings, null)
+    assert.equal(ctx.m_Inventory, null)
+    run()
+    assert.equal(requests.length, flags & 1)
+  }
+})
+
+test('skip final delivery when withdrawn, busy, uninitialized, exhausted or unavailable', () => {
+  const invalid = [null, '', inventoryGrant, shutdownGrant.split('\n')[0], shutdownGrant + '\nunknown',
+    shutdownGrant.replaceAll('https:', 'http:'), shutdownGrant.replaceAll(':8443', ':8444'),
+    shutdownGrant.replaceAll('11111111-', '22222222-')]
+  for (const options of [...invalid.map(file => ({ file })), { noGame: true }, { noQueue: true },
+    { noWorld: true }, { noMission: true }, { noApi: true }, { noContext: true }, { invalid: true },
+    { body: plain.padEnd(8192) }, { body: '{}' }]) {
+    const { ctx, run, requests } = finishHarness(options)
+    run()
+    assert.equal(requests.length, 0)
+    assert.equal(ctx.m_LastSequence, 4)
+    assert.equal(ctx.m_Settings, null)
+  }
+  for (const initial of [{ m_InstanceId: '' }, { m_LastSequence: 0 }, { m_LastSequence: 2147483647 },
+    { m_Settings: null }, { m_Pending: { owner: {} } }]) {
+    const { ctx, run, requests } = finishHarness()
+    Object.assign(ctx, initial)
+    const before = ctx.m_LastSequence
+    run()
+    assert.equal(requests.length, 0)
+    assert.equal(ctx.m_LastSequence, before)
+    if (initial.m_Pending) assert.equal(initial.m_Pending.owner, null)
+  }
+})
+
+test('immediate errors and late callbacks never schedule work after finish', () => {
+  for (const result of [-1, 0, 1, 5, 6]) {
+    const { ctx, run, requests } = finishHarness({ result })
+    ctx.m_LastSequence = 2147483646
+    run()
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].body.sequence_number, 2147483647)
+    assert.equal(requests[0].callback.owner, null)
+    assert.equal(ctx.m_Pending, null)
+    for (const signature of ['override void OnSuccess(string data, int dataSize)',
+      'override void OnTimeout()', 'override void OnError(int errorCode)'])
+      runInNewContext('(() => ' + method(reporter, signature) + ')()', requests[0].callback)
+    assert.equal(ctx.m_LastSequence, 2147483647)
+    assert.equal(requests.length, 1)
+  }
+})
+
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 test('only an empty JSON object acknowledges a heartbeat', () => {
@@ -474,7 +595,8 @@ test('consume a sequence once per attempted POST, including failed calls', () =>
   assert.match(reporter, /sample\.Encode\(m_Settings, m_InstanceId, m_LastSequence \+ 1, body\)/)
   assert.match(heartbeat, /sequence_number = sequenceNumber;/)
   assert.equal(reporter.match(/m_LastSequence\+\+/g)?.length, 1)
-  assert.match(reporter, /m_LastSequence\+\+;\s+int state = context\.POST\(/)
+  assert.match(reporter, /m_LastSequence\+\+;\s+return context\.POST\(/)
+  assert.match(reporter, /int state = Submit\(context, request, body\);\s+if \(state >= ERestResultState\.EREST_ERROR \|\| state < 0\)\s+Complete\(request, false\);/)
   assert.doesNotMatch(reporter.slice(reporter.indexOf('void Complete(')), /m_LastSequence/)
 })
 

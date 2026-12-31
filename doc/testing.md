@@ -38,6 +38,12 @@ Start the pinned mock with `-inventory` and provision its disposable HTTPS regis
 
 Confirm no unapproved metadata leaves the host. Check two initial full attempts, unchanged references, a changed list, a failed POST followed by a full repair, and a periodic refresh at attempt 20. Test a missing receiver cache, a changed or removed allowlist, HTTP, mismatched registration, pending shutdown and extended outage. Confirm status and independently enabled FPS continue. Measure frame times and memory under typical and maximum inventory sizes. The Node tests simulate engine rows and request encoding. They cannot verify native availability, serialization or cost.
 
+## Optional mission finish
+
+Provision the disposable HTTPS registration with the candidate mock’s `-shutdown` flag. Install the [shutdown example](../examples/shutdown.txt.example) beside `config.json` and restart. Test with FPS and inventory independently enabled and disabled. On an idle mission finish after a normal POST, look for at most one final request with the same run, next sequence, fresh status, `reports_shutdown` and `extensions.shutdown.mission_finish` equal to `true`. Verify a fresh acceptance clears FPS and inventory and preserves the normal contact timeout.
+
+Repeat with a missing or withdrawn grant, a pending native request, an unavailable receiver and a delayed callback. Check no pending call is cancelled to make room, no retry or backlog appears and shutdown duration remains comparable with the feature disabled. Check that any late callback is silent. Record whether the target build still exposes the mission, world and REST service during teardown. Node tests simulate these paths. They cannot establish actual final delivery or native shutdown timing.
+
 ## Run identity and ordering
 
 Capture only the non-secret metadata of disposable test requests. Confirm the first attempted POST has a lowercase UUID v4 and sequence 1. On a test build inject a tab or a C1 control into each engine label and verify that the sample is skipped. Restore a valid non-ASCII map name. Verify the next POST keeps the same ID, advances to 2 and is accepted. Drop an attempt, then verify the next received sequence has a gap and the recovered sample is fresh. Preflight failures that send no request should consume no sequence numbers.

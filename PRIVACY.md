@@ -14,14 +14,15 @@ The receiver sees the following additional fields.
 | --- | --- |
 | `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID distinct from the registration ID. |
 | `sequence_number` | An integer starting at 1, consumed by every attempted POST, including failures. The receiver may see gaps. |
-| `capabilities` | Always `reports_status`. Adds `reports_performance` only alongside a server FPS reading and `reports_inventory` only alongside a list or reference. |
+| `capabilities` | Always `reports_status`. Adds `reports_performance` only alongside a server FPS reading and `reports_inventory` only alongside a list or reference. A final attempt adds only `reports_shutdown` to `reports_status`. |
 | `agent` | The name `dsg-dayz-admin-client` and version `0.2.0`. |
 | `server` | The display label `DayZ Server`, the game version, map and player capacity. |
 | `status` | Process uptime in seconds, aggregate player count and configured heartbeat interval in seconds. |
 | `extensions.performance.server_fps` | Optional current dedicated server frame rate in whole frames per second, from 0 through 1000. This can reveal server load. Limit access to the receiving operator. |
 | `extensions.inventory` | Optional run-local `revision` and, on full reports, `mods` with up to 32 approved names. Names and changes can reveal private deployments. Restrict access to the receiving operator. |
+| `extensions.shutdown.mission_finish` | Optional boolean `true` only when the server runs its mission finish callback. This can reveal maintenance timing. |
 
-The run ID and counter stay in memory. Neither grants access. No player names, player identifiers, coordinates, chat, player inventory or player rendering FPS are sent. The mod checks only for an empty JSON object on native success. It never executes commands, reads response fields or logs response bodies.
+The run ID and counter stay in memory. Neither grants access. No player names, player identifiers, coordinates, chat, player inventory or player rendering FPS are sent. During normal reporting the mod checks only for an empty JSON object on native success. It ignores the final attempt’s response. It never executes commands, reads response fields or logs response bodies.
 
 The default interval is 15 seconds. A failed call delays the next sample with bounded exponential backoff and jitter. Missed samples are discarded. No telemetry queue is saved to disk. The mod logs fixed messages and suppresses repeated warnings for one hour. Debug mode adds startup and recovery messages without credentials or request bodies.
 
@@ -30,6 +31,8 @@ The default interval is 15 seconds. A failed call delays the next sample with bo
 [Server FPS](doc/install.md#optional-server-fps) is off by default. The operator must record the receiver's explicit acceptance and separately opt in for the exact HTTPS origin and registration. This adds no requests or local history. Remove `$profile:DSGAdmin/performance.txt` to stop sampling from the next attempt. Requests already in flight cannot be recalled. A receiver withdrawing permission must also clear its reading and notify the operator separately.
 
 [Approved mod inventory](doc/install.md#optional-mod-inventory) requires separate consent and an explicit list in `$profile:DSGAdmin/inventory.txt`. Remove the file to stop reporting inventory on the next attempt. Only exact matches from that list are eligible. The client never sends the allowlist itself, unmatched names, mod paths, launch arguments, authors, versions, Workshop identifiers or ownership data. It keeps the current matched list and revision in memory for references and repair. No additional request or history file is created.
+
+[Mission finish](doc/install.md#optional-mission-finish) is independently disabled by default. A matching `$profile:DSGAdmin/shutdown.txt` grants permission for at most one additional asynchronous heartbeat on the same route. Remove this file before mission finish to withdraw. The final snapshot includes fresh status and the indication only. Acceptance clears previous FPS and inventory. The client never waits for delivery or schedules a retry.
 
 Keep the profile readable only by the server account and trusted operators. Use the public example pair only with the test receiver. Revoke exposed credentials at the receiver. Disable telemetry with `enabled: false` and restart, or remove the mod from `-serverMod`. Removing only the profile causes the next start to create an inactive one.
 
