@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Dog-Shit-Games/dsg-dayz-admin-spec
-          ref: a09a78a45dedb50db1b836e0110e7f5dec7344f4
+          ref: 5c8bd255eda144abae96f6842a898e4766c84ad1
           path: .contract
           sparse-checkout: examples
           persist-credentials: false

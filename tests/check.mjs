@@ -12,12 +12,14 @@ const heartbeat = read(mission + 'DSGHeartbeat.c')
 const reporter = read(mission + 'DSGReporter.c')
 const backoff = read(mission + 'DSGBackoff.c')
 const performance = read(mission + 'DSGPerformance.c')
-const source = [profile, heartbeat, reporter, backoff, performance].join('\n')
+const inventory = read(mission + 'DSGInventory.c')
+const extensions = read(mission + 'DSGExtensions.c')
+const source = [profile, heartbeat, reporter, backoff, performance, inventory, extensions].join('\n')
 
 test('load one server mission module and only expected sources', () => {
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
   assert.deepEqual(files.filter(f => !f.isDirectory()).map(f => f.name).sort(),
-    ['DSGBackoff.c', 'DSGHeartbeat.c', 'DSGPerformance.c', 'DSGProfile.c', 'DSGReporter.c', 'config.cpp'])
+    ['DSGBackoff.c', 'DSGExtensions.c', 'DSGHeartbeat.c', 'DSGInventory.c', 'DSGPerformance.c', 'DSGProfile.c', 'DSGReporter.c', 'config.cpp'])
   assert.ok(files.every(f => !f.isSymbolicLink()))
   const manifest = read('scripts/release.ps1').split('$files = @(')[1].split(')')[0]
   const packed = [...manifest.matchAll(/'([^']+)'/g)].map(m => m[1].replaceAll('\\', '/')).sort()
@@ -38,7 +40,7 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
   assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https?:\/\/[a-z0-9]/i)
   const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')
   for (const path of paths)
-    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|performance\.txt|\.env(\..*)?)$/i)
+    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|performance\.txt|inventory\.txt|\.env(\..*)?)$/i)
 })
 
 test('PA-05 accepts HTTP and HTTPS origins and per-server credentials', () => {
@@ -150,26 +152,57 @@ test('baseline request contains only the documented status fields', () => {
   }
 })
 
-test('FPS requires matching HTTPS provisioning and operator consent on each enabled attempt', () => {
-  const settings = JSON.parse(read('examples/loopback.json.example'))
-  const file = read('examples/performance.txt.example').trimEnd()
-  const [receiver, operator] = file.split('\n')
-  const check = performance.split('static bool Permitted(DSGAdminSettings settings)')[1].split('\n    }')[0]
-    .replace(/\b(?:string|FileHandle|int) /g, 'let ')
-    .replaceAll('.IndexOf(', '.indexOf(').replaceAll('.Get(', '.charAt(').replace('id.Length()', 'id.length')
-    .replace('ReadFile(handle, grant, 1025)', 'readFile(handle, 1025, data => { grant = data })')
-    .replace('grant.Length()', 'Buffer.byteLength(grant)')
-    .replace('grant.Replace(', 'grant = grant.replaceAll(')
-  const allowed = (contents, overrides = {}) => runInNewContext('(() => ' + check + '})()', {
-    settings: { ...settings, ...overrides }, Buffer,
-    FileExist: path => path === '$profile:DSGAdmin/performance.txt' && contents !== null,
+// Run the bounded Enforce branches with JS equivalents for strings, arrays,
+// profile access and the native mod table. Engine behavior still needs live checks.
+function method(source, signature) {
+  return (source.split(signature)[1].split('\n    }')[0] + '\n}')
+    .replace(/\b(?:string|FileHandle|ModInfo|int|bool|array<string>|array<ref ModInfo>) /g, 'let ')
+    .replaceAll('.IndexOf(', '.indexOf(').replaceAll('.Get(', '.charAt(')
+    .replaceAll('.Length()', '.length').replaceAll('.Substring(', '.substr(')
+    .replaceAll('new array<string>()', '[]')
+    .replaceAll('new array<ref ModInfo>()', '[]').replaceAll('.Count()', '.length')
+    .replaceAll('.Find(', '.indexOf(').replaceAll('.Insert(', '.push(')
+    .replace('m_Grant.Split("\\n", lines)', 'lines = m_Grant.split("\\n").filter(Boolean)')
+    .replace('m_Revision.ToString()', 'String(m_Revision)')
+}
+
+const readGrant = method(extensions, 'static string Read(DSGAdminSettings settings, string feature)')
+  .replace('ReadFile(handle, grant, limit + 1)', 'readFile(limit + 1, data => { grant = data })')
+  .replace('bytes != grant.length', 'bytes != Buffer.byteLength(grant)')
+  .replace('grant.Replace(', 'grant = grant.replaceAll(')
+function grant(feature, contents, overrides = {}) {
+  return runInNewContext('(() => ' + readGrant + ')()', {
+    settings: { ...JSON.parse(read('examples/loopback.json.example')), ...overrides }, Buffer, feature,
+    FileExist: path => path === '$profile:DSGAdmin/' + feature + '.txt' && contents !== null,
     FileMode: { READ: 1 }, OpenFile: () => contents !== undefined, CloseFile: () => {},
-    readFile: (handle, limit, assign) => {
+    readFile: (limit, assign) => {
       const bytes = Buffer.from(contents).subarray(0, limit)
       assign(bytes.toString().split('\0')[0])
       return bytes.length
     }
   })
+}
+
+const addPair = method(extensions, 'static string Add(string body, string feature, string payload)')
+  .replaceAll('candidate.Replace(', 'replace(').replace('candidate.length', 'Buffer.byteLength(candidate)')
+  .replace('let candidate = body;', [
+    'let candidate = body;',
+    'function replace(key, replacement) {',
+    '  const count = candidate.split(key).length - 1',
+    '  candidate = candidate.replaceAll(key, replacement)',
+    '  return count',
+    '}'
+  ].join('\n'))
+const DSGExtensions = {
+  Add: (body, feature, payload) => runInNewContext('(() => ' + addPair + ')()', { body, feature, payload, Buffer })
+}
+
+test('FPS requires matching HTTPS provisioning and operator consent on each enabled attempt', () => {
+  const settings = JSON.parse(read('examples/loopback.json.example'))
+  const file = read('examples/performance.txt.example').trimEnd()
+  const [receiver, operator] = file.split('\n')
+  const allowed = (contents, overrides) => grant('performance', contents, overrides) !== ''
+  assert.match(performance, /return DSGGrant\.Read\(settings, "performance"\) != "";/)
   for (const contents of [file, file + '\n', file.replace('\n', '\r\n') + '\r\n'])
     assert.equal(allowed(contents), true)
   for (const invalid of [null, undefined, '', receiver, operator, receiver + '\n' + receiver,
@@ -185,7 +218,7 @@ test('FPS requires matching HTTPS provisioning and operator consent on each enab
 
   assert.match(reporter, /void Start\(\)[^}]*m_PerformanceEnabled = DSGPerformance\.Permitted\(m_Settings\)/)
   assert.equal(source.match(/GetLastFPS\(/g)?.length, 1)
-  const sample = reporter.slice(reporter.indexOf('if (m_PerformanceEnabled)'), reporter.indexOf('RestApi api'))
+  const sample = reporter.slice(reporter.indexOf('if (m_PerformanceEnabled)'), reporter.indexOf('if (m_Inventory)'))
   let count = 0
   const ctx = { m_PerformanceEnabled: true, m_Settings: settings, body: 'baseline',
     DSGPerformance: { Permitted: () => allowed(file), Include: () => 'extended' },
@@ -205,9 +238,7 @@ test('pair integer FPS with its capability or preserve baseline within the UTF-8
   const code = performance.split('static string Include(string baseline, float fps)')[1].split('\n    }')[0]
     .replace(/\b(?:int|string) /g, 'let ')
     .replace('Math.Floor(', 'Math.floor(').replace('whole.ToString()', 'String(whole)')
-    .replace('candidate.Replace(original, pair)', '(candidate = candidate.replaceAll(original, pair), baseline.split(original).length - 1)')
-    .replace('candidate.Length()', 'Buffer.byteLength(candidate)')
-  const include = (baseline, fps) => runInNewContext('(() => ' + code + '})()', { baseline, fps, Buffer })
+  const include = (baseline, fps) => runInNewContext('(() => ' + code + '})()', { baseline, fps, DSGExtensions })
   const fixture = process.env.DSG_SPEC_DIR
     ? JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/performance.json'))
     : { capabilities: ['reports_status', 'reports_performance'], extensions: { performance: { server_fps: 42 } } }
@@ -229,6 +260,132 @@ test('pair integer FPS with its capability or preserve baseline within the UTF-8
   assert.equal(Buffer.byteLength(include(sized(room), 42)), 8192)
   assert.equal(include(sized(room + 1), 42), sized(room + 1))
   assert.equal(include('{}', 42), '{}')
+})
+
+const inventoryGrant = read('examples/inventory.txt.example').trimEnd()
+const grantedNames = ['Example Mod', 'Demo_2.0-Beta']
+const plain = '{"capabilities":["reports_status"]}'
+
+function makeInventory(file = inventoryGrant) {
+  const ctx = {
+    file, settings: {}, DSGExtensions,
+    m_Approved: [], m_Grant: '', m_LastList: '', m_Revision: 0, repair: false,
+    DSGGrant: { Read: (_, feature) => grant(feature, ctx.file) },
+    g_Game: { GetModInfos: table => {
+      ctx.reads++
+      for (const name of ctx.names) table.push(typeof name === 'object' ? name : {
+        GetDefault: () => false, GetIsDLC: () => false, GetName: () => name
+      })
+    } },
+    reads: 0, names: grantedNames
+  }
+  const run = signature => runInNewContext('(() => ' + method(inventory, signature) + ')()', ctx)
+  ctx.ValidName = name => {
+    ctx.name = name
+    return run('protected bool ValidName(string name)')
+  }
+  if (!run('bool Configure(DSGAdminSettings settings)')) return null
+  ctx.Permitted = () => run('bool Permitted(DSGAdminSettings settings)')
+  ctx.Observe = () => run('protected string Observe()')
+  ctx.Include = (body, sequence) => {
+    Object.assign(ctx, { body, sequence })
+    return run('string Include(string body, int sequence)')
+  }
+  return ctx
+}
+
+test('inventory requires both exact declarations and a strict bounded allowlist', () => {
+  const [receiver, operator] = inventoryGrant.split('\n')
+  const header = receiver + '\n' + operator + '\n'
+  assert.ok(makeInventory(inventoryGrant.replaceAll('\n', '\r\n') + '\r\n'))
+  const names = Array.from({ length: 32 }, (_, i) => 'mod ' + String(i).padEnd(64, 'x'))
+  assert.ok(makeInventory(header + names.join('\n')))
+  for (const invalid of [null, '', read('examples/performance.txt.example'), receiver, operator, header,
+    header + names.join('\n') + '\nmod Z', inventoryGrant.replace(':8443', ':8444'),
+    inventoryGrant.replaceAll('https:', 'http:'), inventoryGrant.replaceAll('11111111-', '22222222-'),
+    inventoryGrant + '\nmod Example Mod', inventoryGrant + '\n\nmod Z', inventoryGrant + '\nunknown',
+    inventoryGrant + '\0extra', inventoryGrant + 'X'.repeat(4097)])
+    assert.equal(makeInventory(invalid), null)
+  for (const name of ['', 'A'.repeat(65), ' é', 'Aé', ' X', 'X ', 'X\n', 'X"', 'X\\', 'X/', '_X', '*', 'X\tY'])
+    assert.equal(makeInventory(header + 'mod ' + name + '\nmod B'), null, name)
+})
+
+test('only exact approved matches in stable order leave the host, unknown is distinct from []', () => {
+  const client = makeInventory()
+  const sample = (sequence, names) => {
+    client.names = names
+    return JSON.parse(client.Include(plain, sequence))
+  }
+  const full = sample(1, [{ GetDefault: () => true }, 'hidden', 'demo_2.0-beta', grantedNames[1],
+    'private/path', grantedNames[0], grantedNames[1]])
+  assert.deepEqual(full, {
+    capabilities: ['reports_status', 'reports_inventory'],
+    extensions: { inventory: { revision: 1, mods: grantedNames } }
+  })
+  const dlc = { GetDefault: () => false, GetIsDLC: () => true, GetName: () => grantedNames[0] }
+  assert.deepEqual(sample(2, ['Example Mod 2', dlc, 'example mod']).extensions.inventory, { revision: 2, mods: [] })
+  for (const names of [[], ['Example Mod', null], ['Example Mod', ''], Array(257).fill('Example Mod')])
+    assert.deepEqual(sample(3, names), JSON.parse(plain))
+  assert.deepEqual(sample(4, ['other']).extensions.inventory, { revision: 4, mods: [] })
+  assert.deepEqual(sample(5, Array(256).fill('Example Mod')).extensions.inventory, { revision: 5, mods: ['Example Mod'] })
+  assert.doesNotMatch(inventory, /GetVersion|GetAuthor|GetPicture|GetOverview|GetAction|Print\(/)
+})
+
+test('inventory references, repair, revision changes and rollover follow attempted POST sequence', () => {
+  const client = makeInventory()
+  const next = seq => JSON.parse(client.Include(plain, seq)).extensions.inventory
+  const full = { revision: 1, mods: grantedNames }
+  assert.deepEqual(next(1), full)
+  assert.deepEqual(next(2), full)
+  assert.deepEqual(next(3), { revision: 1 })
+  client.repair = true
+  assert.deepEqual(next(4), full)
+  client.repair = false
+  assert.deepEqual(next(5), { revision: 1 })
+  assert.deepEqual(next(20), full)
+  client.names = [grantedNames[1]]
+  assert.deepEqual(next(21), { revision: 21, mods: client.names })
+  assert.deepEqual(next(22), { revision: 21 })
+  assert.deepEqual(next(2147483647), { revision: 21 })
+  assert.deepEqual(next(1), { revision: 1, mods: client.names })
+  assert.match(reporter, /if \(m_Inventory\)\s+m_Inventory\.repair = !success;/)
+  assert.ok(reporter.indexOf('if (!context)') < reporter.indexOf('body = m_Inventory.Include('))
+  assert.ok(reporter.indexOf('body = m_Inventory.Include(') < reporter.indexOf('m_LastSequence++;'))
+  if (process.env.DSG_SPEC_DIR) {
+    const fresh = makeInventory()
+    for (const name of ['inventory', 'inventory-reference']) {
+      const fixture = JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/' + name + '.json'))
+      const { extensions, ...baseline } = fixture
+      baseline.capabilities = ['reports_status']
+      const sent = fresh.Include(JSON.stringify(baseline), baseline.sequence_number)
+      assert.deepEqual(JSON.parse(sent), fixture)
+    }
+  }
+})
+
+test('independent FPS and inventory grants combine, withdraw and respect the shared byte budget', () => {
+  const client = makeInventory()
+  const withFPS = DSGExtensions.Add(plain, 'performance', '{"server_fps":42}')
+  const combined = client.Include(withFPS, 1)
+  const sent = JSON.parse(combined)
+  assert.deepEqual(sent.capabilities.sort(), ['reports_inventory', 'reports_performance', 'reports_status'])
+  assert.deepEqual(sent.extensions, { inventory: { revision: 1, mods: grantedNames }, performance: { server_fps: 42 } })
+  const pad = count => withFPS.slice(0, -1) + ',"label":"世界' + 'a'.repeat(count) + '"}'
+  const room = 8192 - Buffer.byteLength(client.Include(pad(0), 2))
+  assert.equal(Buffer.byteLength(client.Include(pad(room), 2)), 8192)
+  assert.equal(client.Include(pad(room + 1), 2), pad(room + 1))
+  assert.deepEqual(JSON.parse(client.Include(withFPS, 3)).extensions.inventory, { revision: 3, mods: grantedNames })
+
+  const branch = reporter.slice(reporter.indexOf('if (m_Inventory)'), reporter.indexOf('DSGPost request = new'))
+  const ctx = { m_Inventory: client, m_Settings: {}, m_LastSequence: 3, body: withFPS }
+  const reads = client.reads
+  client.file = inventoryGrant.replace('Example Mod', 'Other')
+  runInNewContext(branch, ctx)
+  assert.equal(ctx.m_Inventory, null)
+  client.file = inventoryGrant
+  runInNewContext(branch, ctx)
+  assert.equal(client.reads, reads)
+  assert.equal(ctx.body, withFPS)
 })
 
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
@@ -269,7 +426,7 @@ test('a delayed native timeout releases exactly its own pending attempt', () => 
     .replace('g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.CheckTimeout);', '')
   const pending = { owner: {} }
   const scheduled = []
-  const ctx = { g_Game: {}, m_Settings: {}, m_Pending: pending, request: pending, success: false,
+  const ctx = { g_Game: {}, m_Settings: {}, m_Inventory: null, m_Pending: pending, request: pending, success: false,
     Warn: () => {}, Schedule: ok => scheduled.push(ok) }
   runInNewContext('(() => ' + watchdog + '})()', ctx)
   assert.equal(ctx.m_Pending, pending)

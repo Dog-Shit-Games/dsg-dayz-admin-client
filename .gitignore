@@ -8,5 +8,6 @@
 *.vdf
 config.json
 performance.txt
+inventory.txt
 .env
 .env.*
