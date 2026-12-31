@@ -6,7 +6,7 @@ This server-only mod sends one type of message. It initiates requests only at th
 
 ## What leaves the host
 
-After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/e0588fd6cc2fef7aca882da5b62d743cf22d4bd3) is `0.2.0-pre.1`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
+After mission start an enabled, valid profile schedules an asynchronous `POST /api/v1/heartbeat` with JSON. The [candidate contract](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/a09a78a45dedb50db1b836e0110e7f5dec7344f4) is `0.2.0-pre.2`. It uses a single `auth` object containing `client_id` and `api_key`. Treat the entire request as sensitive. Do not log bodies in your backend or proxy. The mod never puts credentials in a URL or retries using another authentication method.
 
 The receiver sees the following additional fields.
 
@@ -14,16 +14,19 @@ The receiver sees the following additional fields.
 | --- | --- |
 | `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID distinct from the registration ID. |
 | `sequence_number` | An integer starting at 1, consumed by every attempted POST, including failures. The receiver may see gaps. |
-| `capabilities` | Only `["reports_status"]`. |
+| `capabilities` | Always `reports_status`. Adds `reports_performance` only alongside a server FPS reading. |
 | `agent` | The name `dsg-dayz-admin-client` and version `0.2.0`. |
 | `server` | The display label `DayZ Server`, the game version, map and player capacity. |
 | `status` | Process uptime in seconds, aggregate player count and configured heartbeat interval in seconds. |
+| `extensions.performance.server_fps` | Optional current dedicated server frame rate in whole frames per second, from 0 through 1000. This can reveal server load. Limit access to the receiving operator. |
 
-The run ID and counter stay in memory. Neither grants access. No extensions, player names, player identifiers, coordinates, chat or inventory are sent. The mod checks only for an empty JSON object on native success. It never executes commands, reads response fields or logs response bodies.
+The run ID and counter stay in memory. Neither grants access. No player names, player identifiers, coordinates, chat, inventory or player rendering FPS are sent. The mod checks only for an empty JSON object on native success. It never executes commands, reads response fields or logs response bodies.
 
 The default interval is 15 seconds. A failed call delays the next sample with bounded exponential backoff and jitter. Missed samples are discarded. No telemetry queue is saved to disk. The mod logs fixed messages and suppresses repeated warnings for one hour. Debug mode adds startup and recovery messages without credentials or request bodies.
 
 ## Operator controls
+
+[Server FPS](doc/install.md#optional-server-fps) is off by default. The operator must record the receiver's explicit acceptance and separately opt in for the exact HTTPS origin and registration. This adds no requests or local history. Remove `$profile:DSGAdmin/performance.txt` to stop sampling from the next attempt. Requests already in flight cannot be recalled. A receiver withdrawing permission must also clear its reading and notify the operator separately.
 
 Keep the profile readable only by the server account and trusted operators. Use the public example pair only with the test receiver. Revoke exposed credentials at the receiver. Disable telemetry with `enabled: false` and restart, or remove the mod from `-serverMod`. Removing only the profile causes the next start to create an inactive one.
 

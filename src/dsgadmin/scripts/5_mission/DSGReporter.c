@@ -59,6 +59,7 @@ class DSGReporter : Managed
     protected float m_NextLog = 0;
     protected string m_InstanceId;
     protected int m_LastSequence = 0;
+    protected bool m_PerformanceEnabled;
 
     // Local correlation only. The ID is public and never used for authorization.
     protected string NewInstanceId()
@@ -100,6 +101,7 @@ class DSGReporter : Managed
         if (!m_Settings)
             return;
 
+        m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Send, 1000, false);
@@ -133,6 +135,14 @@ class DSGReporter : Managed
         {
             Schedule(false);
             return;
+        }
+
+        // Only enrolled servers recheck the grant. Withdrawal lasts until restart.
+        if (m_PerformanceEnabled)
+        {
+            m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
+            if (m_PerformanceEnabled)
+                body = DSGPerformance.Include(body, g_Game.GetLastFPS());
         }
 
         RestApi api = GetRestApi();
