@@ -259,12 +259,13 @@ test('pair integer FPS with its capability or preserve baseline within the UTF-8
   fields.capabilities = ['reports_status']
   const baseline = JSON.stringify(fields)
   assert.deepEqual(JSON.parse(include(baseline, 41.5)), fixture)
-  for (const [fps, expected] of [[0, 0], [0.49999997, 0], [0.5, 1], [42.49, 42], [999.5, 1000], [1000, 1000]]) {
+  for (const [fps, expected] of [[0, 0], [0.49999997, 0], [0.5, 1], [42.49, 42], [999.5, 1000], [1000, 1000],
+    [1001, 1001], [5234.5, 5235], [Math.fround(2147483520), 2147483520]]) {
     const sent = JSON.parse(include(baseline, fps))
     assert.deepEqual(sent.capabilities, ['reports_status', 'reports_performance'])
     assert.deepEqual(sent.extensions, { performance: { server_fps: expected } })
   }
-  for (const fps of [-Infinity, -0.01, 1000.01, Infinity, NaN])
+  for (const fps of [-Infinity, -0.01, Math.fround(2147483647), 2147483648, Infinity, NaN])
     assert.equal(include(baseline, fps), baseline)
   const tricky = { ...fields, auth: { api_key: '"capabilities":["reports_status"]' }, label: '世界' }
   assert.deepEqual(JSON.parse(include(JSON.stringify(tricky), 42)).auth, tricky.auth)

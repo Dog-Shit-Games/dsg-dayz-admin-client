@@ -2,7 +2,7 @@
 
 Register each server with your HTTP or HTTPS receiver. For local tests, use the [mock receiver](testing.md) and [loopback profile](../examples/loopback.json.example).
 
-The existing structured heartbeat and `config.json` remain compatible with baseline receivers. Optional server FPS, mod inventory and mission finish follow [contract `0.2.0-pre.4`](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/99a609a7492fea557654b00c55eb7e0429aacde8). Upgrade flat-only receivers before deploying a structured client. If rolling back to a flat-only receiver, restore the previous mod first.
+The existing structured heartbeat and `config.json` remain compatible with baseline receivers. Optional server FPS, mod inventory and mission finish follow [contract `0.2.0-pre.5`](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/6d8cbbfab046b98666a58b97d209477b33ad05bf). Upgrade the receiver before deploying 0.2.4 with performance enabled. Older receivers can reject the entire heartbeat above 1000 FPS. Upgrade flat-only receivers before deploying a structured client. If rolling back to a flat-only receiver, restore the previous mod first.
 
 1. Obtain a [locally signed build](release.md). Copy its `@DSGAdmin` directory beside the dedicated server executable. Verify the package with the matching public key before deployment. Keep the signing key off the game server.
 2. Add `"-serverMod=@DSGAdmin"` to the server launch command. Append `;@DSGAdmin` to an existing server mod list. Keep client mod settings unchanged. Set a different `-profiles` directory per server, writable only by the server account and trusted operators.
