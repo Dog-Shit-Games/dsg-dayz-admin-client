@@ -15,7 +15,7 @@ The receiver sees the following additional fields.
 | `instance_id` | A non-secret lowercase UUID v4 generated locally when the reporter starts. It links attempts during this run. A new run gets a new ID distinct from the registration ID. |
 | `sequence_number` | An integer starting at 1, consumed by every attempted POST, including failures. The receiver may see gaps. |
 | `capabilities` | Always `reports_status`. Adds `reports_performance` only alongside a server FPS reading and `reports_inventory` only alongside a list or reference. A final attempt adds only `reports_shutdown` to `reports_status`. |
-| `agent` | The name `dsg-dayz-admin-client` and version `0.2.2`. |
+| `agent` | The name `dsg-dayz-admin-client` and version `0.2.3`. |
 | `server` | The display label `DayZ Server`, the game version, map and player capacity. |
 | `status` | Process uptime in seconds, aggregate player count and configured heartbeat interval in seconds. |
 | `extensions.performance.server_fps` | Optional current dedicated server frame rate in whole frames per second, from 0 through 1000. This can reveal server load. Limit access to the receiving operator. |

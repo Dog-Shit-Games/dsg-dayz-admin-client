@@ -133,7 +133,10 @@ test('baseline request contains only the documented status fields', () => {
   assert.ok(heartbeat.includes('json.Replace("\\"world_name\\":", "\\"map\\":")'))
   assert.match(heartbeat, /capabilities = \{"reports_status"\};/)
   assert.match(heartbeat, /string name = "dsg-dayz-admin-client";/)
-  assert.match(heartbeat, /class DSGHeartbeatAgent\s*\{[^}]*string version = "[0-9]+\.[0-9]+\.[0-9]+";/)
+  const agent = heartbeat.match(/class DSGHeartbeatAgent\s*\{[^}]*string version = "(\d+\.\d+\.\d+)";/)
+  assert.ok(agent)
+  const disclosure = read('PRIVACY.md').split('\n').find(line => line.startsWith('| `agent` |'))
+  assert.ok(disclosure?.includes('`' + agent[1] + '`'), 'privacy disclosure must match the agent version')
   assert.match(heartbeat, /status\.heartbeat_interval_seconds = settings\.heartbeat_interval_seconds;/)
   assert.doesNotMatch(heartbeat, /\b(?:extensions|server_name|mod_version)\b/)
   const success = reporter.split('override void OnSuccess')[1].split('override void OnError')[0]
