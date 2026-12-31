@@ -7,5 +7,6 @@
 *.pbo
 *.vdf
 config.json
+performance.txt
 .env
 .env.*

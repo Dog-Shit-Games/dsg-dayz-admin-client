@@ -11,13 +11,18 @@ const profile = read(mission + 'DSGProfile.c')
 const heartbeat = read(mission + 'DSGHeartbeat.c')
 const reporter = read(mission + 'DSGReporter.c')
 const backoff = read(mission + 'DSGBackoff.c')
-const source = [profile, heartbeat, reporter, backoff].join('\n')
+const performance = read(mission + 'DSGPerformance.c')
+const source = [profile, heartbeat, reporter, backoff, performance].join('\n')
 
 test('load one server mission module and only expected sources', () => {
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
   assert.deepEqual(files.filter(f => !f.isDirectory()).map(f => f.name).sort(),
-    ['DSGBackoff.c', 'DSGHeartbeat.c', 'DSGProfile.c', 'DSGReporter.c', 'config.cpp'])
+    ['DSGBackoff.c', 'DSGHeartbeat.c', 'DSGPerformance.c', 'DSGProfile.c', 'DSGReporter.c', 'config.cpp'])
   assert.ok(files.every(f => !f.isSymbolicLink()))
+  const manifest = read('scripts/release.ps1').split('$files = @(')[1].split(')')[0]
+  const packed = [...manifest.matchAll(/'([^']+)'/g)].map(m => m[1].replaceAll('\\', '/')).sort()
+  assert.deepEqual(packed, readdirSync(root, { recursive: true }).filter(f => /\.(cpp|c)$/.test(f))
+    .map(f => f.replaceAll('\\', '/')).sort())
   assert.match(read(root + '/config.cpp'), /files\[\] = \{"dsgadmin\/scripts\/5_mission"\}/)
   assert.match(reporter, /g_Game\.IsDedicatedServer\(\)/)
   assert.match(reporter, /override void OnMissionFinish\(\)/)
@@ -33,7 +38,7 @@ test('inactive example, endpoint validation and no tracked local keys', () => {
   assert.doesNotMatch(source, /api_key\s*=\s*"[^"]+"|https?:\/\/[a-z0-9]/i)
   const paths = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0')
   for (const path of paths)
-    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|\.env(\..*)?)$/i)
+    assert.doesNotMatch(path, /\.(biprivatekey|privatebikey|bikey|bisign|pem|vdf|pbo)$|(^|\/)(config\.json|performance\.txt|\.env(\..*)?)$/i)
 })
 
 test('PA-05 accepts HTTP and HTTPS origins and per-server credentials', () => {
@@ -101,10 +106,10 @@ test('only asynchronous heartbeats and no raw callback output', () => {
   assert.match(reporter, /m_Pending != request/)
   assert.match(reporter, /m_NextLog = now \+ 3600/)
   assert.match(heartbeat, /json\.Length\(\) <= 8192/)
-  assert.doesNotMatch(heartbeat, /GetIdentity|GetPlainId|GetId|GetPosition|GetSteam/)
+  assert.doesNotMatch(source, /GetIdentity|GetPlainId|GetId|GetPosition|GetSteam/)
 })
 
-test('candidate request contains only the documented status fields', () => {
+test('baseline request contains only the documented status fields', () => {
   const fields = name => {
     const body = heartbeat.split('class ' + name + '\n{')[1].split('\n}')[0]
     return Array.from(body.matchAll(/^    (?:ref )?[\w<>]+ (\w+)\s*[;=]/gm),
@@ -143,6 +148,87 @@ test('candidate request contains only the documented status fields', () => {
     assert.match(fixture.instance_id, uuidV4)
     assert.notEqual(fixture.instance_id, fixture.auth.client_id)
   }
+})
+
+test('FPS requires matching HTTPS provisioning and operator consent on each enabled attempt', () => {
+  const settings = JSON.parse(read('examples/loopback.json.example'))
+  const file = read('examples/performance.txt.example').trimEnd()
+  const [receiver, operator] = file.split('\n')
+  const check = performance.split('static bool Permitted(DSGAdminSettings settings)')[1].split('\n    }')[0]
+    .replace(/\b(?:string|FileHandle|int) /g, 'let ')
+    .replaceAll('.IndexOf(', '.indexOf(').replaceAll('.Get(', '.charAt(').replace('id.Length()', 'id.length')
+    .replace('ReadFile(handle, grant, 1025)', 'readFile(handle, 1025, data => { grant = data })')
+    .replace('grant.Length()', 'Buffer.byteLength(grant)')
+    .replace('grant.Replace(', 'grant = grant.replaceAll(')
+  const allowed = (contents, overrides = {}) => runInNewContext('(() => ' + check + '})()', {
+    settings: { ...settings, ...overrides }, Buffer,
+    FileExist: path => path === '$profile:DSGAdmin/performance.txt' && contents !== null,
+    FileMode: { READ: 1 }, OpenFile: () => contents !== undefined, CloseFile: () => {},
+    readFile: (handle, limit, assign) => {
+      const bytes = Buffer.from(contents).subarray(0, limit)
+      assign(bytes.toString().split('\0')[0])
+      return bytes.length
+    }
+  })
+  for (const contents of [file, file + '\n', file.replace('\n', '\r\n') + '\r\n'])
+    assert.equal(allowed(contents), true)
+  for (const invalid of [null, undefined, '', receiver, operator, receiver + '\n' + receiver,
+    file + '\nunknown', file + '\n' + operator, file + '\0extra', file + ' '.repeat(1025),
+    file.replace(':8443', ':8444'), file.replace('reports_performance', 'reports_status')])
+    assert.equal(allowed(invalid), false)
+  assert.equal(allowed(file, { api_url: 'https://127.0.0.1:8444' }), false)
+  assert.equal(allowed(file, { client_id: '22222222-2222-4222-8222-222222222222' }), false)
+  for (const client_id of ['other', '1'.repeat(36), '11111111-1111-4111-8111-11111111111A',
+    '11111111-1111-4111-8111-11111111111g', '11111111-1111-4111-8111-11111111111\n'])
+    assert.equal(allowed(file.replaceAll(settings.client_id, client_id), { client_id }), false)
+  assert.equal(allowed(file.replaceAll('https:', 'http:'), { api_url: 'http://127.0.0.1:8443' }), false)
+
+  assert.match(reporter, /void Start\(\)[^}]*m_PerformanceEnabled = DSGPerformance\.Permitted\(m_Settings\)/)
+  assert.equal(source.match(/GetLastFPS\(/g)?.length, 1)
+  const sample = reporter.slice(reporter.indexOf('if (m_PerformanceEnabled)'), reporter.indexOf('RestApi api'))
+  let count = 0
+  const ctx = { m_PerformanceEnabled: true, m_Settings: settings, body: 'baseline',
+    DSGPerformance: { Permitted: () => allowed(file), Include: () => 'extended' },
+    g_Game: { GetLastFPS: () => ++count } }
+  runInNewContext(sample, ctx)
+  assert.equal(ctx.body, 'extended')
+  ctx.DSGPerformance.Permitted = () => allowed(null)
+  ctx.body = 'baseline'
+  runInNewContext(sample, ctx)
+  ctx.DSGPerformance.Permitted = () => allowed(file)
+  runInNewContext(sample, ctx)
+  assert.equal(ctx.body, 'baseline')
+  assert.equal(count, 1)
+})
+
+test('pair integer FPS with its capability or preserve baseline within the UTF-8 budget', () => {
+  const code = performance.split('static string Include(string baseline, float fps)')[1].split('\n    }')[0]
+    .replace(/\b(?:int|string) /g, 'let ')
+    .replace('Math.Floor(', 'Math.floor(').replace('whole.ToString()', 'String(whole)')
+    .replace('candidate.Replace(original, pair)', '(candidate = candidate.replaceAll(original, pair), baseline.split(original).length - 1)')
+    .replace('candidate.Length()', 'Buffer.byteLength(candidate)')
+  const include = (baseline, fps) => runInNewContext('(() => ' + code + '})()', { baseline, fps, Buffer })
+  const fixture = process.env.DSG_SPEC_DIR
+    ? JSON.parse(read(process.env.DSG_SPEC_DIR + '/examples/performance.json'))
+    : { capabilities: ['reports_status', 'reports_performance'], extensions: { performance: { server_fps: 42 } } }
+  const { extensions, ...fields } = fixture
+  fields.capabilities = ['reports_status']
+  const baseline = JSON.stringify(fields)
+  assert.deepEqual(JSON.parse(include(baseline, 41.5)), fixture)
+  for (const [fps, expected] of [[0, 0], [0.49999997, 0], [0.5, 1], [42.49, 42], [999.5, 1000], [1000, 1000]]) {
+    const sent = JSON.parse(include(baseline, fps))
+    assert.deepEqual(sent.capabilities, ['reports_status', 'reports_performance'])
+    assert.deepEqual(sent.extensions, { performance: { server_fps: expected } })
+  }
+  for (const fps of [-Infinity, -0.01, 1000.01, Infinity, NaN])
+    assert.equal(include(baseline, fps), baseline)
+  const tricky = { ...fields, auth: { api_key: '"capabilities":["reports_status"]' }, label: '世界' }
+  assert.deepEqual(JSON.parse(include(JSON.stringify(tricky), 42)).auth, tricky.auth)
+  const sized = n => JSON.stringify({ ...tricky, padding: 'x'.repeat(n) })
+  const room = 8192 - Buffer.byteLength(include(sized(0), 42))
+  assert.equal(Buffer.byteLength(include(sized(room), 42)), 8192)
+  assert.equal(include(sized(room + 1), 42), sized(room + 1))
+  assert.equal(include('{}', 42), '{}')
 })
 
 const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/

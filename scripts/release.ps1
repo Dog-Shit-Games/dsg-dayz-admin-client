@@ -53,7 +53,7 @@ try {
     $keys = Join-Path $content 'keys'
     New-Item -ItemType Directory -Path "$staging\scripts\5_mission", $addons, $keys | Out-Null
     $files = @('config.cpp', 'scripts\5_mission\DSGBackoff.c', 'scripts\5_mission\DSGHeartbeat.c',
-        'scripts\5_mission\DSGProfile.c', 'scripts\5_mission\DSGReporter.c')
+        'scripts\5_mission\DSGPerformance.c', 'scripts\5_mission\DSGProfile.c', 'scripts\5_mission\DSGReporter.c')
     $secret = '(?i)-----BEGIN [^-]*PRIVATE KEY|\.biprivatekey|\.privatebikey|api_key"?\s*[:=]\s*"[^"]+|github_pat_|gh[pousr]_[a-zA-Z0-9]{30,}|https?://(?!127\.0\.0\.1")[a-z0-9]'
     foreach ($file in $files) {
         $path = Join-Path $source $file
