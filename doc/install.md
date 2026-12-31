@@ -2,7 +2,7 @@
 
 Register each server with your HTTP or HTTPS receiver. For local tests, use the [mock receiver](testing.md) and [loopback profile](../examples/loopback.json.example).
 
-The existing structured heartbeat and `config.json` remain compatible with baseline receivers. Optional server FPS follows [contract `0.2.0-pre.2`](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/a09a78a45dedb50db1b836e0110e7f5dec7344f4). Upgrade flat-only receivers before deploying a structured client. If rolling back to a flat-only receiver, restore the previous mod first.
+The existing structured heartbeat and `config.json` remain compatible with baseline receivers. Optional server FPS and approved mod inventory follow [contract `0.2.0-pre.3`](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/5c8bd255eda144abae96f6842a898e4766c84ad1). Upgrade flat-only receivers before deploying a structured client. If rolling back to a flat-only receiver, restore the previous mod first.
 
 1. Obtain a [locally signed build](release.md). Copy its `@DSGAdmin` directory beside the dedicated server executable. Verify the package with the matching public key before deployment. Keep the signing key off the game server.
 2. Add `"-serverMod=@DSGAdmin"` to the server launch command. Append `;@DSGAdmin` to an existing server mod list. Keep client mod settings unchanged. Set a different `-profiles` directory per server, writable only by the server account and trusted operators.
@@ -30,7 +30,7 @@ To test another compatible receiver, update the origin and credentials in the pr
 
 ## Optional server FPS
 
-Leave `$profile:DSGAdmin/performance.txt` absent for status only. Use disposable test data while DayZ certificate, hostname and redirect behavior remain unverified. A successful heartbeat never grants permission.
+Leave `$profile:DSGAdmin/performance.txt` absent to omit FPS. Use disposable test data while DayZ certificate, hostname and redirect behavior remain unverified. A successful heartbeat never grants permission.
 
 1. Obtain explicit `accepts_performance` provisioning from the receiver for your exact HTTPS origin and registration. Confirm the receiver has enabled acceptance. Record this declaration on the first line of `performance.txt` beside `config.json`.
 2. To consent as the operator, add the second line beginning with `reports_performance`. Follow the [loopback example](../examples/performance.txt.example). Each line contains the directive, the exact `api_url` and the lowercase `client_id` UUID separated by single spaces. Use UTF-8 without a BOM, LF or CRLF, at most 1 KiB. Never put the API key in this file.
@@ -39,3 +39,15 @@ Leave `$profile:DSGAdmin/performance.txt` absent for status only. Use disposable
 Remove the file to withdraw locally. Only enabled reporters recheck it before each sample. Once the check fails, FPS stays off until the next restart. An in-flight request may finish. The response carries no policy changes, so withdraw locally if the receiver tells you it has revoked permission.
 
 The dedicated server samples `g_Game.GetLastFPS()` once while building each permitted report. Finite values from 0 through 1000 are rounded to the nearest integer with halves up. Invalid readings and pairs that cannot fit the 8 KiB request are omitted. Zero is a reading. Missing data means unknown. Validate the measurement on your target server before relying on it.
+
+## Optional mod inventory
+
+Leave `$profile:DSGAdmin/inventory.txt` absent to disable inventory. FPS settings grant no inventory permission. Use disposable data until you have verified the runtime and transport.
+
+1. Obtain explicit `accepts_inventory` provisioning for the exact HTTPS origin and registration. Follow the [inventory example](../examples/inventory.txt.example). Record receiver acceptance on line one and your own `reports_inventory` opt-in on line two. Use the exact `api_url` and lowercase `client_id` on both lines. Never include a key.
+2. Add one `mod ` line per approved name. Use 1–32 distinct, case-sensitive names of 1–64 ASCII characters. Start with a letter or digit. Remaining characters may also include spaces, dots, underscores and hyphens. Avoid trailing spaces. Save at most 4 KiB as UTF-8 without a BOM, with LF or CRLF and no blank lines.
+3. Restart the reporter. Remove the file to withdraw. A missing, unreadable, mismatched or changed grant or allowlist stops inventory before the next sample until restart. Replace the agreement when switching origin or registration. A pending request may finish.
+
+The client reads `GetModInfos()` on each enrolled attempt. It skips entries marked default or DLC and matches `GetName()` exactly in allowlist order. A name indicates a reported match only. It cannot establish active gameplay behavior, installation completeness or ownership. The client omits inventory on an empty engine table, more than 256 rows, a null entry, an unnamed eligible row or insufficient request space. A valid table with no approved matches produces `mods: []`. The receiver treats a fresh omission as unknown.
+
+A full list starts a revision equal to the attempt sequence on first observation, changes, resumption and a new run. For unchanged lists the reporter repeats the full list with the same revision on the first two attempts, after a failed delivery and every twentieth attempt. Other reports include only the current revision. This lets receivers repair missed lists without extra calls. If the 8 KiB limit prevents adding inventory, status and any valid FPS reading still go out.

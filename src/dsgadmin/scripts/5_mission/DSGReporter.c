@@ -60,6 +60,7 @@ class DSGReporter : Managed
     protected string m_InstanceId;
     protected int m_LastSequence = 0;
     protected bool m_PerformanceEnabled;
+    protected ref DSGInventory m_Inventory;
 
     // Local correlation only. The ID is public and never used for authorization.
     protected string NewInstanceId()
@@ -102,6 +103,9 @@ class DSGReporter : Managed
             return;
 
         m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
+        m_Inventory = new DSGInventory();
+        if (!m_Inventory.Configure(m_Settings))
+            m_Inventory = null;
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Send, 1000, false);
@@ -115,6 +119,7 @@ class DSGReporter : Managed
             m_Pending.owner = null;
         m_Pending = null;
         m_Settings = null;
+        m_Inventory = null;
     }
 
     void Send()
@@ -137,14 +142,6 @@ class DSGReporter : Managed
             return;
         }
 
-        // Only enrolled servers recheck the grant. Withdrawal lasts until restart.
-        if (m_PerformanceEnabled)
-        {
-            m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
-            if (m_PerformanceEnabled)
-                body = DSGPerformance.Include(body, g_Game.GetLastFPS());
-        }
-
         RestApi api = GetRestApi();
         if (!api)
             api = CreateRestApi();
@@ -159,6 +156,21 @@ class DSGReporter : Managed
         {
             Schedule(false);
             return;
+        }
+
+        // Only enrolled servers recheck grants. Withdrawal lasts until restart.
+        if (m_PerformanceEnabled)
+        {
+            m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
+            if (m_PerformanceEnabled)
+                body = DSGPerformance.Include(body, g_Game.GetLastFPS());
+        }
+        if (m_Inventory)
+        {
+            if (m_Inventory.Permitted(m_Settings))
+                body = m_Inventory.Include(body, m_LastSequence + 1);
+            else
+                m_Inventory = null;
         }
 
         DSGPost request = new DSGPost();
@@ -188,6 +200,8 @@ class DSGReporter : Managed
 
         request.owner = null;
         m_Pending = null;
+        if (m_Inventory)
+            m_Inventory.repair = !success;
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).Remove(this.CheckTimeout);
         Schedule(success);
     }
