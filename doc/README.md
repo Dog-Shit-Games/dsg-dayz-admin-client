@@ -6,4 +6,4 @@
 - [Test the mod](testing.md) against a compatible backend and during an outage.
 - [Build, sign, publish and roll back](release.md) from a Windows workstation.
 
-To implement your own receiver, start with the [public heartbeat specification and mock](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/5c8bd255eda144abae96f6842a898e4766c84ad1).
+To implement your own receiver, start with the [public heartbeat specification and mock](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/f40f9c00fce002756c9e2d514f3272d016848252).

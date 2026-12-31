@@ -8,7 +8,9 @@ class DSGGrant
         int limit = 1024;
         if (feature == "inventory")
             limit = 4096;
-        if (settings.api_url.IndexOf("https://") != 0 || !FileExist(path))
+        // The profile already validates HTTP and HTTPS. Match the complete
+        // origin, including the scheme, in both declarations below.
+        if (!FileExist(path))
             return "";
 
         string id = settings.client_id;

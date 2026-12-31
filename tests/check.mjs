@@ -200,7 +200,7 @@ const DSGExtensions = {
   Add: (body, feature, payload) => runInNewContext('(() => ' + addPair + ')()', { body, feature, payload, Buffer })
 }
 
-test('FPS requires matching HTTPS provisioning and operator consent on each enabled attempt', () => {
+test('FPS requires matching provisioning and operator consent on each enabled attempt', () => {
   const settings = JSON.parse(read('examples/loopback.json.example'))
   const file = read('examples/performance.txt.example').trimEnd()
   const [receiver, operator] = file.split('\n')
@@ -217,24 +217,27 @@ test('FPS requires matching HTTPS provisioning and operator consent on each enab
   for (const client_id of ['other', '1'.repeat(36), '11111111-1111-4111-8111-11111111111A',
     '11111111-1111-4111-8111-11111111111g', '11111111-1111-4111-8111-11111111111\n'])
     assert.equal(allowed(file.replaceAll(settings.client_id, client_id), { client_id }), false)
-  assert.equal(allowed(file.replaceAll('https:', 'http:'), { api_url: 'http://127.0.0.1:8443' }), false)
 
   assert.match(reporter, /void Start\(\)[^}]*m_PerformanceEnabled = DSGPerformance\.Permitted\(m_Settings\)/)
   assert.equal(source.match(/GetLastFPS\(/g)?.length, 1)
   const sample = reporter.slice(reporter.indexOf('if (m_PerformanceEnabled)'), reporter.indexOf('if (m_Inventory)'))
-  let count = 0
-  const ctx = { m_PerformanceEnabled: true, m_Settings: settings, body: 'baseline',
-    DSGPerformance: { Permitted: () => allowed(file), Include: () => 'extended' },
-    g_Game: { GetLastFPS: () => ++count } }
-  runInNewContext(sample, ctx)
-  assert.equal(ctx.body, 'extended')
-  ctx.DSGPerformance.Permitted = () => allowed(null)
-  ctx.body = 'baseline'
-  runInNewContext(sample, ctx)
-  ctx.DSGPerformance.Permitted = () => allowed(file)
-  runInNewContext(sample, ctx)
-  assert.equal(ctx.body, 'baseline')
-  assert.equal(count, 1)
+  for (const api_url of [settings.api_url, settings.api_url.replace('https:', 'http:')]) {
+    let count = 0
+    let contents = file.replaceAll(settings.api_url, api_url)
+    const ctx = { m_PerformanceEnabled: true, m_Settings: { ...settings, api_url }, body: 'baseline',
+      DSGPerformance: { Permitted: config => allowed(contents, config), Include: () => 'extended' },
+      g_Game: { GetLastFPS: () => ++count } }
+    runInNewContext(sample, ctx)
+    assert.equal(ctx.body, 'extended')
+    const saved = contents
+    contents = null
+    ctx.body = 'baseline'
+    runInNewContext(sample, ctx)
+    contents = saved
+    runInNewContext(sample, ctx)
+    assert.equal(ctx.body, 'baseline')
+    assert.equal(count, 1)
+  }
 })
 
 test('pair integer FPS with its capability or preserve baseline within the UTF-8 budget', () => {
@@ -269,11 +272,11 @@ const inventoryGrant = read('examples/inventory.txt.example').trimEnd()
 const grantedNames = ['Example Mod', 'Demo_2.0-Beta']
 const plain = '{"capabilities":["reports_status"]}'
 
-function makeInventory(file = inventoryGrant) {
+function makeInventory(file = inventoryGrant, settings = {}) {
   const ctx = {
-    file, settings: {}, DSGExtensions,
+    file, settings, DSGExtensions,
     m_Approved: [], m_Grant: '', m_LastList: '', m_Revision: 0, repair: false,
-    DSGGrant: { Read: (_, feature) => grant(feature, ctx.file) },
+    DSGGrant: { Read: (config, feature) => grant(feature, ctx.file, config) },
     g_Game: { GetModInfos: table => {
       ctx.reads++
       for (const name of ctx.names) table.push(typeof name === 'object' ? name : {
@@ -404,7 +407,7 @@ function finishHarness(options = {}) {
   baseline.capabilities = ['reports_status']
   const requests = []
   const removed = []
-  const settings = JSON.parse(read('examples/loopback.json.example'))
+  const settings = { ...JSON.parse(read('examples/loopback.json.example')), ...options.settings }
   const queue = { Remove: item => removed.push(item) }
   const context = {
     SetHeader: value => assert.equal(value, 'application/json'),
@@ -427,7 +430,7 @@ function finishHarness(options = {}) {
     m_InstanceId: fixture.instance_id, m_LastSequence: 4, m_Settings: settings, m_Pending: null,
     m_PerformanceEnabled: false, m_Inventory: null, m_ShutdownEnabled: true, s_FinishCallback: null,
     Send: 'periodic', CheckTimeout: 'watchdog', CALL_CATEGORY_SYSTEM: 0,
-    DSGGrant: { Read: (_, feature) => grant(feature, options.file === undefined ? shutdownGrant : options.file) },
+    DSGGrant: { Read: (config, feature) => grant(feature, options.file === undefined ? shutdownGrant : options.file, config) },
     DSGExtensions, DSGPost: class { owner = null },
     DSGHeartbeat: class {
       Encode(config, id, sequence, write) {
@@ -448,6 +451,35 @@ function finishHarness(options = {}) {
     '\nfunction TryMissionFinish() ' + finish + '\n;(() => ' + stop + ')()', ctx)
   return { ctx, run, requests, removed, fixture }
 }
+
+test('each grant binds both declarations to the exact HTTP or HTTPS profile and registration', () => {
+  const example = JSON.parse(read('examples/loopback.json.example'))
+  for (const scheme of ['http', 'https']) {
+    const api_url = scheme + '://192.168.1.25:8080'
+    const settings = { api_url }
+    const switched = { api_url: (scheme === 'http' ? 'https' : 'http') + '://192.168.1.25:8080' }
+    for (const feature of ['performance', 'inventory', 'shutdown']) {
+      const file = read('examples/' + feature + '.txt.example').trimEnd().replaceAll(example.api_url, api_url)
+      assert.notEqual(grant(feature, file, settings), '')
+      assert.equal(grant(feature, file, switched), '')
+      assert.equal(grant(feature, file.replace(api_url, switched.api_url), settings), '')
+      assert.equal(grant(feature, file.replace(api_url, switched.api_url), switched), '')
+      assert.equal(grant(feature, file, { api_url: api_url.replace('8080', '8081') }), '')
+      assert.equal(grant(feature, file, { api_url: api_url.replace('1.25', '1.26') }), '')
+      assert.equal(grant(feature, file, { api_url, client_id: '22222222-2222-4222-8222-222222222222' }), '')
+    }
+    const file = inventoryGrant.replaceAll(example.api_url, api_url)
+    const client = makeInventory(file, settings)
+    assert.ok(client.Permitted())
+    assert.deepEqual(JSON.parse(client.Include(plain, 1)).extensions.inventory.mods, grantedNames)
+    assert.equal(makeInventory(file, switched), null)
+    for (const config of [settings, switched]) {
+      const final = finishHarness({ settings: config, file: shutdownGrant.replaceAll(example.api_url, api_url) })
+      final.run()
+      assert.deepEqual(final.requests.map(r => r.body), config === settings ? [final.fixture] : [])
+    }
+  }
+})
 
 test('only independent shutdown consent can add a final fresh attempt', () => {
   assert.match(reporter, /void Start\(\)[^}]*m_ShutdownEnabled = DSGGrant.Read\(m_Settings, "shutdown"\) != "";/)
