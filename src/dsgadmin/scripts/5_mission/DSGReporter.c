@@ -59,7 +59,7 @@ class DSGReporter : Managed
     protected float m_NextLog = 0;
     protected string m_InstanceId;
     protected int m_LastSequence = 0;
-    protected bool m_PerformanceEnabled;
+    ref DSGPerformance performance;
     protected ref DSGInventory m_Inventory;
     protected bool m_ShutdownEnabled;
     // One stateless callback survives the reporter. It never has an owner.
@@ -108,7 +108,8 @@ class DSGReporter : Managed
         DSGCapabilities caps = m_Settings.capabilities;
         if (caps)
         {
-            m_PerformanceEnabled = caps.performance;
+            if (caps.performance)
+                performance = new DSGPerformance();
             m_ShutdownEnabled = caps.shutdown;
             if (caps.inventory)
                 m_Inventory = new DSGInventory();
@@ -137,6 +138,7 @@ class DSGReporter : Managed
             m_Pending.owner = null;
         m_Pending = null;
         m_Settings = null;
+        performance = null;
         m_Inventory = null;
     }
 
@@ -204,8 +206,8 @@ class DSGReporter : Managed
             return;
         }
 
-        if (m_PerformanceEnabled)
-            body = DSGPerformance.Include(body, g_Game.GetLastFPS());
+        if (performance)
+            body = performance.Sample(body, g_Game.GetTickTime());
         if (m_Inventory)
             body = m_Inventory.Include(body, m_LastSequence + 1);
 
@@ -281,6 +283,13 @@ modded class MissionServer
             m_DSGReporter = new DSGReporter();
             m_DSGReporter.Start();
         }
+    }
+
+    override void OnUpdate(float timeslice)
+    {
+        super.OnUpdate(timeslice);
+        if (m_DSGReporter && m_DSGReporter.performance)
+            m_DSGReporter.performance.CountFrame();
     }
 
     override void OnMissionFinish()
