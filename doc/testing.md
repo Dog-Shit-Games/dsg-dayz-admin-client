@@ -4,6 +4,10 @@
 
 Run `node --test tests/check.mjs` with Node.js 22 or newer and Git. The workflow reads the public [candidate fixture](https://github.com/Dog-Shit-Games/dsg-dayz-admin-spec/tree/5c8bd255eda144abae96f6842a898e4766c84ad1/examples). For the same comparison in PowerShell, set `$env:DSG_SPEC_DIR = '../dsg-dayz-admin-spec'` with the matching candidate checked out. Standard GitHub-hosted runners perform static checks and simulate seven days of retry arithmetic. They do not compile Enforce Script, exercise the game or use signing credentials.
 
+## Synthetic release checks
+
+Run `pwsh -NoProfile -File ./tests/package.ps1` with PowerShell 7.2 or newer. This is also part of the read-only public workflow. It creates temporary synthetic packages, including placeholder key and signature files. It checks both build modes and rejects modified, missing, extra and renamed files, mismatched versions and commits, malformed manifests, a changed package with a replacement manifest under a trusted digest, hard links and directory links. It uses no release credentials, Git tags, real packages, Steam session or signing tools. It does not exercise native signing, publication or rollback. See [offline verification](release.md#verify-an-archived-package-offline).
+
 ## Local receiver
 
 **Native HTTPS follow-up (DSG-02).** On Windows, DayZDiag 1.30 accepted an untrusted certificate and a hostname mismatch. It also treated a 204 response as a failure. Production behavior is unverified. Use a disposable TLS certificate with a 127.0.0.1 IP subject alternative name. Do not change system trust settings to accommodate a failing test.

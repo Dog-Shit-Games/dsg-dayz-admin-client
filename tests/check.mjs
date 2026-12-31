@@ -95,6 +95,9 @@ test('Workshop publication requires confirmation before invoking SteamCMD', () =
   const script = read('scripts/publish.ps1')
   const prompt = script.indexOf('if (!$PSCmdlet.ShouldProcess(')
   assert.ok(prompt > 0 && prompt < script.indexOf('& $SteamCmd'))
+  assert.match(script.slice(0, prompt), /\$approvedDigest = Assert-DSGPackage .* -PassThru/)
+  assert.match(script.slice(prompt, script.indexOf('& $SteamCmd')), /Assert-DSGPackage .* -ManifestSHA256 \$approvedDigest/)
+  assert.match(read('scripts/release.ps1'), /Get-DSGPackageHashes .* -BeforeMetadata/)
   assert.match(script, /ConfirmImpact = 'High'/)
 })
 
@@ -129,7 +132,7 @@ test('baseline request contains only the documented status fields', () => {
   assert.ok(heartbeat.includes('json.Replace("\\"world_name\\":", "\\"map\\":")'))
   assert.match(heartbeat, /capabilities = \{"reports_status"\};/)
   assert.match(heartbeat, /string name = "dsg-dayz-admin-client";/)
-  assert.match(heartbeat, /string version = "0\.2\.0";/)
+  assert.match(heartbeat, /class DSGHeartbeatAgent\s*\{[^}]*string version = "[0-9]+\.[0-9]+\.[0-9]+";/)
   assert.match(heartbeat, /status\.heartbeat_interval_seconds = settings\.heartbeat_interval_seconds;/)
   assert.doesNotMatch(heartbeat, /\b(?:extensions|server_name|mod_version)\b/)
   const success = reporter.split('override void OnSuccess')[1].split('override void OnError')[0]

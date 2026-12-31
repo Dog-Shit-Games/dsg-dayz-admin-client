@@ -6,6 +6,8 @@ Publication is a separate manual step. A commit, tag or build never uploads the 
 
 Use a trusted Windows workstation with Git, PowerShell 7.2+, Node.js 22+, DayZ Tools and SteamCMD. Check the installed command syntax before use. Review the [DayZ Tools terms](https://store.steampowered.com/eula/830640_eula_0) and [Bohemia publishing guide](https://community.bistudio.com/wiki/DayZ%3AModding_Basics#Publishing). Confirm distribution rights for all included content. Do not distribute proprietary tools or private keys.
 
+Never run unreviewed changes on a workstation with signing keys or a logged-in publisher session. Public CI runs only synthetic package tests, static checks and fixture comparisons with read-only repository permissions. Keep credentials out of CI and review workflow and script changes before a trusted local release.
+
 Compare outbound requests with the [privacy disclosure](../PRIVACY.md) and verify the dashboard with a real DayZ server. See the [test checklist](testing.md) for live rollout checks.
 
 ## Build and sign
@@ -20,7 +22,22 @@ $env:DSG_PUBLIC_KEY = 'C:\signing\dsgadmin.bikey'
 
 Set `-Tools` if the DayZ Tools `Bin` directory is outside the default Steam library. For development, supply a disposable pair and add `-Trial` to build from a working tree under `build/`. The publishing script only accepts tagged builds from `dist/`.
 
-For a release, update `DSGHeartbeatAgent.version` in `DSGHeartbeat.c` and confirm the matching receiver supports that contract. Remove `-Trial` and run from a clean checkout of the exact source commit. The script verifies the version and runs checks. It stages only approved code, invokes FileBank, compares the archive listing, checks for secrets, signs the PBO and requires explicit success from DSCheckSignatures. Review `dist/<version>/@DSGAdmin`, `SHA256SUMS` and `commit.txt`. The secret scan is heuristic. Inspect all six distributed files manually. Archive the entire version folder for rollback. Smoke-test a copy so DayZ cannot modify the retained build.
+The [0.2.0 distribution review](distribution-review.md) covers a historical artifact. Use a new version for changed code and repeat the traffic and distribution review, including any new optional features. For a release, update `DSGHeartbeatAgent.version` in `DSGHeartbeat.c` and confirm the matching receiver supports that contract. Remove `-Trial` and run from a clean checkout of the exact source commit. The script verifies the version and runs checks. It stages only approved code, invokes FileBank, compares the archive listing, checks for secrets, signs the PBO and requires explicit success from DSCheckSignatures. Review `dist/<version>/@DSGAdmin`, `SHA256SUMS` and `commit.txt`. The secret scan is heuristic. Inspect all six distributed files manually. Archive the entire version folder for rollback. Smoke-test a copy so DayZ cannot modify the retained build.
+
+## Verify an archived package offline
+
+From the repository root, run the shared preflight against a trusted local copy with no concurrent writers. Use the package folder containing `@DSGAdmin`, `SHA256SUMS` and `commit.txt`. For a trial, pass the trial folder printed by the builder. For a release, obtain the expected full commit ID and manifest digest from a separately protected build record.
+
+```powershell
+.\scripts\verify-package.ps1 -PackagePath $trialFolder -Version $version -Trial
+.\scripts\verify-package.ps1 -PackagePath $releaseFolder -Version $version -Commit $sourceCommit -ManifestSHA256 $trustedDigest
+```
+
+At the original trusted build, record `(Get-FileHash -LiteralPath (Join-Path $releaseFolder 'SHA256SUMS') -Algorithm SHA256).Hash` separately from the archive. The verifier also accepts a commit alone for an internal consistency check. The optional digest binds the exact manifest bytes, including line endings, to the independently recorded value. Matching local hashes alone cannot establish provenance. An altered package can come with a replacement manifest.
+
+The verifier requires exactly `LICENSE.txt`, `PRIVACY.md`, `mod.cpp`, `addons/dsgadmin.pbo`, `keys/<name>.bikey` and `addons/dsgadmin.pbo.<name>.bisign` in the upload tree. It checks exact path casing, matching lowercase key and signature names, the version in `mod.cpp`, the build marker and all six SHA-256 entries. It rejects links, reparse points, missing files and unlisted content. An existing `update.vdf` beside the manifest is allowed for a repeat update and stays outside the upload. A trial marker cannot substitute for a release commit.
+
+This offline check never invokes Git, DayZ Tools or Steam. It cannot authenticate a signer, inspect the PBO's embedded script version or prove the payload came from the recorded source. Retain the build's archive inspection, secret scan, DSCheckSignatures result and distribution review. Repeat signature verification against the trusted public key before deployment.
 
 ## Publish one item
 
@@ -28,7 +45,7 @@ Use a Steam account with publishing rights. Complete Steam Guard and Workshop ag
 
 Tag the packaged commit with `git tag -a v0.2.0 -m "DSG Admin 0.2.0"` and push the tag with `git push origin v0.2.0`. Substitute the actual version in every command.
 
-Use `-WhatIf` first to check the tag, package hashes, mode and target. Remove that switch only when authorized to publish publicly. The script also prompts before uploading. Validate the [SteamCMD Workshop procedure](https://partner.steamgames.com/doc/features/workshop/implementation) with the installed tools.
+Use `-WhatIf` first to check the tag, package hashes, mode and target. Pass `-ManifestSHA256 $trustedDigest` to pin the previously reviewed manifest. The publisher rechecks both the tag commit and the preflight digest after confirmation. Remove that switch only when authorized to publish publicly. The script also prompts before uploading. Validate the [SteamCMD Workshop procedure](https://partner.steamgames.com/doc/features/workshop/implementation) with the installed tools.
 
 ```powershell
 # Once only, after confirming this account has no existing item
