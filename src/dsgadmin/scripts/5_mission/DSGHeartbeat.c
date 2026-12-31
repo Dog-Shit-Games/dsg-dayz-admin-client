@@ -7,7 +7,7 @@ class DSGAuth
 class DSGHeartbeatAgent
 {
     string name = "dsg-dayz-admin-client";
-    string version = "0.2.0";
+    string version = "0.2.1";
 }
 
 class DSGHeartbeatServer
