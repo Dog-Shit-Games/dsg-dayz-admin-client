@@ -9,5 +9,6 @@
 config.json
 performance.txt
 inventory.txt
+shutdown.txt
 .env
 .env.*

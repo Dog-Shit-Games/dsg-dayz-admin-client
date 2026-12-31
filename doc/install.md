@@ -51,3 +51,13 @@ Leave `$profile:DSGAdmin/inventory.txt` absent to disable inventory. FPS setting
 The client reads `GetModInfos()` on each enrolled attempt. It skips entries marked default or DLC and matches `GetName()` exactly in allowlist order. A name indicates a reported match only. It cannot establish active gameplay behavior, installation completeness or ownership. The client omits inventory on an empty engine table, more than 256 rows, a null entry, an unnamed eligible row or insufficient request space. A valid table with no approved matches produces `mods: []`. The receiver treats a fresh omission as unknown.
 
 A full list starts a revision equal to the attempt sequence on first observation, changes, resumption and a new run. For unchanged lists the reporter repeats the full list with the same revision on the first two attempts, after a failed delivery and every twentieth attempt. Other reports include only the current revision. This lets receivers repair missed lists without extra calls. If the 8 KiB limit prevents adding inventory, status and any valid FPS reading still go out.
+
+## Optional mission finish
+
+Leave `$profile:DSGAdmin/shutdown.txt` absent to disable this feature. Use only disposable test data while native HTTPS behavior remains unverified. Obtain independent `accepts_shutdown` provisioning from the receiver for the exact HTTPS origin and registration. Record that declaration and your own `reports_shutdown` consent on separate lines as in the [loopback example](../examples/shutdown.txt.example). Use the exact `api_url` and lowercase `client_id` on both lines. Save as UTF-8 without a BOM, LF or CRLF, up to 1 KiB. Never include the API key.
+
+Restart to enable. The file must match both at startup and at mission finish. Remove it before mission finish to withdraw. Obtain fresh consent after any change of origin or registration. No response can grant permission.
+
+When DayZ calls `OnMissionFinish`, the reporter may attempt one last asynchronous POST using the existing run and its next sequence. It skips this attempt if a request is pending, no POST has been attempted, the sequence is exhausted, the runtime or REST service is unavailable, a fresh baseline cannot be built or the indication would exceed 8 KiB. It never cancels a pending call, starts another run, waits for delivery or retries the final POST.
+
+The final report omits FPS and inventory to avoid those engine queries during teardown. An accepted fresh final report clears both readings. The receiver applies normal ordering and contact expiry. The indication means only that the mission finish callback ran. Delivery is uncertain. Neither its presence nor absence establishes process exit, crash or overall server health.
