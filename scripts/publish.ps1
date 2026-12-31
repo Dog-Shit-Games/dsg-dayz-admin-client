@@ -7,26 +7,20 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Create')][string]$PreviewFile,
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_]+$')][string]$SteamUser,
     [Parameter(Mandatory)][ValidatePattern('^[^"\\\r\n]{1,500}$')][string]$Notes,
-    [string]$SteamCmd = 'steamcmd.exe'
+    [string]$SteamCmd = 'steamcmd.exe',
+    [ValidatePattern('\A[0-9a-fA-F]{64}\z')][string]$ManifestSHA256
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'package.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "dist\$Version"
 $content = Join-Path $out '@DSGAdmin'
-$commit = (Get-Content -LiteralPath "$out\commit.txt" -Raw).Trim()
-$tag = git -C $root rev-parse --verify "refs/tags/v$Version^{commit}"
-if ($LASTEXITCODE -ne 0 -or $tag -ne $commit) { throw 'The release tag must point to the packaged commit.' }
-
-$expected = Get-Content -LiteralPath "$out\SHA256SUMS"
-$computed = Get-ChildItem -LiteralPath $content -Recurse -Force -File | Sort-Object FullName | ForEach-Object {
-    $relative = [IO.Path]::GetRelativePath($content, $_.FullName)
-    $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-    "$hash  $relative"
-}
-if ($computed.Count -ne 6 -or (Compare-Object $expected $computed)) {
-    throw 'Unexpected or modified package contents.'
-}
+$commit = git -C $root rev-parse --verify "refs/tags/v$Version^{commit}"
+if ($LASTEXITCODE -ne 0) { throw 'Missing release tag.' }
+$pin = @{}
+if ($ManifestSHA256) { $pin.ManifestSHA256 = $ManifestSHA256 }
+$approvedDigest = Assert-DSGPackage -PackagePath $out -Version $Version -Commit $commit -PassThru @pin
 $idFile = Join-Path $root 'dist\workshop-id.txt'
 $itemId = $WorkshopId
 $preview = ''
@@ -46,6 +40,10 @@ if ($CreateItem) {
     $vdf = Join-Path $out 'update.vdf'
 }
 if (!$PSCmdlet.ShouldProcess("PUBLIC DayZ Workshop item $itemId", "Upload DSG Admin $Version from $commit")) { return }
+# Recheck after an interactive confirmation before creating the upload descriptor.
+$current = git -C $root rev-parse --verify "refs/tags/v$Version^{commit}"
+if ($LASTEXITCODE -ne 0 -or $current -cne $commit) { throw 'The release tag changed during confirmation.' }
+Assert-DSGPackage -PackagePath $out -Version $Version -Commit $commit -ManifestSHA256 $approvedDigest
 @"
 "workshopitem"
 {

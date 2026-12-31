@@ -9,19 +9,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'package.ps1')
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     $source = Join-Path $root 'src\dsgadmin'
     $script = Get-Content -Raw -LiteralPath "$source\scripts\5_mission\DSGHeartbeat.c"
-    if (!$script.Contains('string version = "' + $Version + '";')) {
+    $agent = [regex]::Match($script, '(?ms)^class DSGHeartbeatAgent\s*\{[^}]*?^\s*string version = "([0-9]+\.[0-9]+\.[0-9]+)";')
+    if (!$agent.Success -or $agent.Groups[1].Value -cne $Version) {
         throw 'Version must match the heartbeat agent version in DSGHeartbeat.c.'
     }
     $id = [Guid]::NewGuid().ToString('N')
+    Assert-DSGDirectory -Path (Join-Path $root 'build') -AllowMissing
     if ($Trial) {
         $commit = 'local trial'
         $out = Join-Path $root "build\trial-$id"
     } else {
+        Assert-DSGDirectory -Path (Join-Path $root 'dist') -AllowMissing
         $status = git status --porcelain --untracked-files=all
         if ($LASTEXITCODE -ne 0 -or $status) { throw 'Release requires a clean checkout.' }
         $commit = git rev-parse --verify HEAD
@@ -48,6 +52,8 @@ try {
 
     # Only copy known code. Never package a profile, environment file or local key.
     $staging = Join-Path $root "build\stage-$id\dsgadmin"
+    Assert-DSGDirectory -Path $staging -AllowMissing
+    Assert-DSGDirectory -Path $out -AllowMissing
     $content = Join-Path $out '@DSGAdmin'
     $addons = Join-Path $content 'addons'
     $keys = Join-Path $content 'keys'
@@ -85,13 +91,14 @@ try {
     Copy-Item -LiteralPath LICENSE -Destination "$content\LICENSE.txt"
     Copy-Item -LiteralPath PRIVACY.md -Destination $content
 
-    $hashes = Get-ChildItem -LiteralPath $content -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
-        $relative = [IO.Path]::GetRelativePath($content, $_.FullName)
-        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-        "$hash  $relative"
+    $hashes = Get-DSGPackageHashes -PackagePath $out -Version $Version -BeforeMetadata
+    Set-Content -LiteralPath "$out\SHA256SUMS" -Value $hashes -Encoding utf8NoBOM
+    Set-Content -LiteralPath "$out\commit.txt" -Value $commit -Encoding utf8NoBOM
+    if ($Trial) {
+        Assert-DSGPackage -PackagePath $out -Version $Version -Trial
+    } else {
+        Assert-DSGPackage -PackagePath $out -Version $Version -Commit $commit
     }
-    Set-Content -LiteralPath "$out\SHA256SUMS" -Value $hashes
-    Set-Content -LiteralPath "$out\commit.txt" -Value $commit
     Write-Host "Verified $Version at $out ($commit). No Steam upload performed."
 } finally {
     Pop-Location

@@ -29,3 +29,6 @@ jobs:
           Get-ChildItem scripts/*.ps1 | ForEach-Object {
             [void][scriptblock]::Create((Get-Content -LiteralPath $_.FullName -Raw))
           }
+      - name: Check offline release verification with synthetic files
+        shell: pwsh
+        run: ./tests/package.ps1
