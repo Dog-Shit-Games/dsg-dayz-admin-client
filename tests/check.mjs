@@ -194,16 +194,54 @@ test('only the three profile switches opt in, independent of legacy files', () =
       performance: !!(flags & 1), inventory: !!(flags & 2), shutdown: !!(flags & 4)
     }
     const ctx = { DSGAdminSettings: { Load: () => ({ capabilities: caps }) },
-      DSGInventory: class {}, m_PerformanceEnabled: false, m_ShutdownEnabled: false, m_Inventory: null }
+      DSGInventory: class {}, DSGPerformance: class { Sample() { return 'extended' } },
+      performance: null, m_ShutdownEnabled: false, m_Inventory: null }
     runInNewContext('(() => ' + start + ')()', ctx)
-    assert.equal(ctx.m_PerformanceEnabled, !!(flags & 1))
+    assert.equal(!!ctx.performance, !!(flags & 1))
     assert.equal(!!ctx.m_Inventory, !!(flags & 2))
     assert.equal(ctx.m_ShutdownEnabled, !!(flags & 4))
     let reads = 0
-    Object.assign(ctx, { g_Game: { GetLastFPS: () => ++reads }, DSGPerformance: { Include: () => 'extended' }, body: 'baseline' })
-    runInNewContext(reporter.slice(reporter.indexOf('if (m_PerformanceEnabled)'), reporter.indexOf('if (m_Inventory)')), ctx)
+    Object.assign(ctx, { g_Game: { GetTickTime: () => ++reads }, body: 'baseline' })
+    runInNewContext(reporter.slice(reporter.indexOf('if (performance)'), reporter.indexOf('if (m_Inventory)')), ctx)
     assert.equal(reads, flags & 1)
+    assert.equal(ctx.body, flags & 1 ? 'extended' : 'baseline')
   }
+})
+
+test('count mission updates over real elapsed seconds and discard unusable windows', () => {
+  assert.doesNotMatch(reporter, /GetLastFPS/)
+  const update = method(reporter, 'override void OnUpdate(float timeslice)')
+    .replace('super.OnUpdate', 'baseUpdate')
+  const count = method(performance, 'void CountFrame()')
+  const sample = method(performance, 'string Sample(string baseline, float now)').replace('float start', 'let start')
+  const ctx = { m_Start: -1, m_Frames: 0, baseline: 'missing', Include: (_, fps) => fps,
+    timeslice: 0.02, baseUpdate: () => ctx.calls++, calls: 0, m_DSGReporter: null }
+  const tick = n => runInNewContext(`for (let i = 0; i < ${n}; i++) ${update}`, ctx)
+  const readFPS = now => {
+    ctx.now = now
+    return runInNewContext('(() => ' + sample + ')()', ctx)
+  }
+  tick(1)
+  ctx.m_DSGReporter = { performance: null }
+  tick(1)
+  assert.equal(ctx.calls, 2)
+  ctx.m_DSGReporter.performance = runInNewContext('({ CountFrame() ' + count + ' })', ctx)
+  tick(8)
+  assert.equal(readFPS(100), 'missing')
+  tick(630)
+  assert.equal(readFPS(115), 42)
+  tick(405)
+  assert.equal(readFPS(155.5), 10)
+  assert.equal(readFPS(160), 'missing')
+  tick(5)
+  assert.equal(readFPS(160), 'missing')
+  tick(10)
+  assert.equal(readFPS(5), 'missing')
+  ctx.m_Frames = 2147483646
+  tick(2)
+  assert.equal(readFPS(10), 'missing')
+  tick(33)
+  assert.equal(readFPS(15), 6.6)
 })
 
 test('pair integer FPS with its capability or preserve baseline within the UTF-8 budget', () => {
@@ -361,7 +399,7 @@ function finishHarness(options = {}) {
     },
     GetRestApi: () => options.noApi ? null : api,
     m_InstanceId: fixture.instance_id, m_LastSequence: 4, m_Settings: settings, m_Pending: null,
-    m_PerformanceEnabled: false, m_Inventory: null, m_ShutdownEnabled: true, s_FinishCallback: null,
+    performance: null, m_Inventory: null, m_ShutdownEnabled: true, s_FinishCallback: null,
     Send: 'periodic', CheckTimeout: 'watchdog', CALL_CATEGORY_SYSTEM: 0,
     DSGExtensions, DSGPost: class { owner = null },
     DSGHeartbeat: class {
@@ -390,7 +428,7 @@ test('only independent shutdown consent can add a final fresh attempt', () => {
   for (let flags = 0; flags < 8; flags++) {
     const { ctx, run, requests, removed, fixture } = finishHarness()
     ctx.m_ShutdownEnabled = !!(flags & 1)
-    ctx.m_PerformanceEnabled = !!(flags & 2)
+    ctx.performance = flags & 2 ? {} : null
     ctx.m_Inventory = flags & 4 ? makeInventory() : null
     run()
     assert.deepEqual(removed, ['periodic', 'watchdog'])

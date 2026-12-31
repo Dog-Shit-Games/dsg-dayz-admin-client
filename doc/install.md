@@ -47,7 +47,7 @@ Restart to apply changes. Missing switches default to false. Version 0.2.2 ignor
 
 ## Optional server FPS
 
-`performance` samples the dedicated server frame rate with each normal report. Invalid readings are omitted. This adds no extra HTTP requests.
+`performance` estimates average server FPS by counting mission updates between ordinary heartbeat attempts and dividing by elapsed seconds. The first attempt sets the start time and omits FPS. Retries can lengthen the measurement window. Missing updates and invalid readings omit FPS. This adds no extra HTTP requests.
 
 ## Optional mod inventory
 

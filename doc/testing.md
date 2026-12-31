@@ -36,7 +36,7 @@ Run each check below over HTTP and HTTPS using the same host and port in success
 
 ## Optional server FPS
 
-Set `capabilities.performance` to true and restart. Verify `reports_performance` accompanies only `extensions.performance.server_fps` and compare readings under changing load with independent server diagnostics. Confirm `GetLastFPS()` returns current dedicated server readings on this build. Keep FPS disabled on unverified targets.
+Set `capabilities.performance` to true and restart a test server with `-doLogs` and `logAverageFps` set to the heartbeat interval in seconds. The first ordinary attempt omits FPS. Verify subsequent requests pair `reports_performance` with `extensions.performance.server_fps`. Compare several steady windows against the native server FPS log at different frame caps and player loads. Allow for rounding and different window boundaries. Check that the mission update rate tracks native FPS on the target build. Keep FPS disabled on unverified targets.
 
 Disable the switch and restart. Verify the next accepted snapshot omits both fields and clears the reading.
 
