@@ -4,5 +4,10 @@
   "client_id": "",
   "api_key": "",
   "heartbeat_interval_seconds": 15,
-  "debug": false
+  "debug": false,
+  "capabilities": {
+    "performance": false,
+    "inventory": false,
+    "shutdown": false
+  }
 }

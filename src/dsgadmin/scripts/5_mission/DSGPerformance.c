@@ -1,10 +1,5 @@
 class DSGPerformance
 {
-    static bool Permitted(DSGAdminSettings settings)
-    {
-        return DSGGrant.Read(settings, "performance") != "";
-    }
-
     static string Include(string baseline, float fps)
     {
         // Positive range test excludes NaN too. Check before rounding.

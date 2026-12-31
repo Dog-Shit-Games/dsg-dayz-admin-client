@@ -1,3 +1,10 @@
+class DSGCapabilities
+{
+    bool performance = false;
+    bool inventory = false;
+    bool shutdown = false;
+}
+
 class DSGAdminSettings
 {
     bool enabled = false;
@@ -6,6 +13,7 @@ class DSGAdminSettings
     string api_key;
     int heartbeat_interval_seconds = 15;
     bool debugLog = false;
+    ref DSGCapabilities capabilities = new DSGCapabilities();
 
     static DSGAdminSettings Load()
     {

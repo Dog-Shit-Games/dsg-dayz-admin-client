@@ -105,11 +105,14 @@ class DSGReporter : Managed
         if (!m_Settings)
             return;
 
-        m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
-        m_ShutdownEnabled = DSGGrant.Read(m_Settings, "shutdown") != "";
-        m_Inventory = new DSGInventory();
-        if (!m_Inventory.Configure(m_Settings))
-            m_Inventory = null;
+        DSGCapabilities caps = m_Settings.capabilities;
+        if (caps)
+        {
+            m_PerformanceEnabled = caps.performance;
+            m_ShutdownEnabled = caps.shutdown;
+            if (caps.inventory)
+                m_Inventory = new DSGInventory();
+        }
         if (m_Settings.debugLog)
             Print("[DSGAdmin] Starting asynchronous telemetry.");
         g_Game.GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Send, 1000, false);
@@ -143,8 +146,6 @@ class DSGReporter : Managed
         if (m_InstanceId == "" || m_LastSequence < 1 || m_LastSequence >= 2147483647)
             return;
         if (!g_Game || !g_Game.GetMission() || !g_Game.GetWorld())
-            return;
-        if (DSGGrant.Read(m_Settings, "shutdown") == "")
             return;
         RestApi api = GetRestApi();
         if (!api)
@@ -203,20 +204,10 @@ class DSGReporter : Managed
             return;
         }
 
-        // Only enrolled servers recheck grants. Withdrawal lasts until restart.
         if (m_PerformanceEnabled)
-        {
-            m_PerformanceEnabled = DSGPerformance.Permitted(m_Settings);
-            if (m_PerformanceEnabled)
-                body = DSGPerformance.Include(body, g_Game.GetLastFPS());
-        }
+            body = DSGPerformance.Include(body, g_Game.GetLastFPS());
         if (m_Inventory)
-        {
-            if (m_Inventory.Permitted(m_Settings))
-                body = m_Inventory.Include(body, m_LastSequence + 1);
-            else
-                m_Inventory = null;
-        }
+            body = m_Inventory.Include(body, m_LastSequence + 1);
 
         DSGPost request = new DSGPost();
         request.owner = this;
